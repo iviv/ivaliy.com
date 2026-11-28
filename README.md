@@ -1,4 +1,7 @@
 # ivaliy.com
 
 The site at [ivaliy.com](https://ivaliy.com/), served by GitHub Pages from `main`: the home page and
-Email Validator v2 (`v2_index.html`), which inspects a message's SPF, DKIM and DMARC in the browser.
+Email Validator v2 at `/email/` (Email Inspector), which inspects a message's SPF, DKIM and DMARC in the
+browser. Its files keep the `v2_` names they have in the private `sites` repository, where it's developed, so
+they copy across as they are; `v2_index.html` there is `email/index.html` here. The old address,
+`/v2_index.html`, redirects to `/email/`.
