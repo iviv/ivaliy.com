@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Learn touch typing with short guided lessons for every row of the keyboard, numbers and code symbols, plus free practice and public-domain book passages.">
+  <title>Touch Typing Practice</title>
+  <script>
+    // Apply saved appearance settings before first paint.
+    (() => {
+      let saved = null;
+      try {
+        // The active profile's settings; the first profile keeps the original storage key.
+        const profiles = JSON.parse(localStorage.getItem("number-row-practice-profiles"));
+        const list = (Array.isArray(profiles?.list) ? profiles.list : [])
+          .filter((profile) => typeof profile?.id === "string" && /^[a-z0-9]{1,24}$/.test(profile.id) && typeof profile.name === "string" && profile.name.trim());
+        const id = list.some((profile) => profile.id === profiles.active) ? profiles.active : list[0]?.id ?? "default";
+        saved = JSON.parse(localStorage.getItem(id === "default" ? "number-row-practice-v1" : `number-row-practice-v1:${id}`));
+      } catch { /* Use the defaults. */ }
+      let theme = saved?.theme;
+      if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = theme;
+      const layout = saved?.layout;
+      document.documentElement.dataset.layout = ["sidebar", "dock", "focus"].includes(layout) ? layout : "sidebar";
+      const festive = saved?.festive === true ? "thanksgiving" : saved?.festive;
+      if (festive === "thanksgiving" || festive === "christmas" || festive === "pixel") document.documentElement.dataset.festive = festive;
+      if (festive === "pixel") { const link = document.createElement("link"); link.id = "pixel-font"; link.rel = "stylesheet"; link.href = "https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&display=swap"; document.head.append(link); }
+    })();
+  </script>
+  <!-- Every local stylesheet and script carries ?v=<publish time>. The host lets browsers keep files for
+       10 minutes, so bump it on each publish to make a normal reload fetch the new files. -->
+  <link rel="stylesheet" href="css/base.css?v=202611252134">
+  <link rel="stylesheet" href="themes/thanksgiving.css?v=202611252134">
+  <link rel="stylesheet" href="themes/christmas.css?v=202611252134">
+  <link rel="stylesheet" href="themes/festive.css?v=202611252134">
+  <link rel="stylesheet" href="themes/daniel.css?v=202611252134">
+  <link rel="stylesheet" href="css/app.css?v=202611252134">
+  <link rel="stylesheet" href="css/typing.css?v=202611252134">
+  <link rel="stylesheet" href="css/history.css?v=202611252134">
+  <link rel="stylesheet" href="css/keyboard.css?v=202611252134">
+  <link rel="stylesheet" href="css/sidebar.css?v=202611252134">
+  <link rel="stylesheet" href="css/course-map.css?v=202611252134">
+  <link rel="stylesheet" href="css/compact.css?v=202611252134">
+  <link rel="stylesheet" href="css/layouts.css?v=202611252134">
+  <link rel="stylesheet" href="css/profiles.css?v=202611252134">
+  <link rel="stylesheet" href="css/today.css?v=202611252134">
+</head>
+<body>
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3 3.5V8h4.5M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4L10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L8 20H4v-4z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
+    <symbol id="i-candycane" viewBox="0 0 24 24"><path d="M16 21V8a5 5 0 0 0-10 0v2.4M13 21V8a2 2 0 0 0-4 0v2.4M13 21h3M6 10.4h3M13 17.4l3-2M13 13l3-2M6.9 5.2l2.5 1.9M11.6 3.1v3"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 64 64"><path d="M32 5l4.5 10.5 7.5-4-2 12.5 9.5-3.5-3 8.5 7.5 2.5-12.5 9.5 2 5.5-10.5-2.2L34 57h-4l-1.5-12.7-10.5 2.2 2-5.5L7.5 31.5 15 29l-3-8.5 9.5 3.5-2-12.5 7.5 4z"/><path d="M32 57v4"/></symbol>
+    <symbol id="i-layout-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+    <symbol id="i-layout-dock" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14h18"/></symbol>
+    <symbol id="i-layout-focus" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5M12 17.3v.2"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M4.6 7.5h14.8M4.6 16.5h14.8"/></symbol>
+    <symbol id="i-sun-min" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 5.5v1.3M12 17.2v1.3M5.5 12h1.3M17.2 12h1.3M7.4 7.4l.9.9M15.7 15.7l.9.9M7.4 16.6l.9-.9M15.7 8.3l.9-.9"/></symbol>
+    <symbol id="i-sun-max" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
+    <symbol id="i-mission" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="6.5" rx="1.2"/><rect x="13" y="4" width="8" height="6.5" rx="1.2"/><rect x="3" y="13" width="18" height="7" rx="1.2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></symbol>
+    <symbol id="i-rewind" viewBox="0 0 24 24"><path d="M11.5 6.5v11L4 12zM20 6.5v11L12.5 12z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-play-pause" viewBox="0 0 24 24"><path d="M3.5 6.5v11L11 12z" fill="currentColor" stroke="none"/><rect x="14" y="6.5" width="2.4" height="11" rx=".6" fill="currentColor" stroke="none"/><rect x="18.6" y="6.5" width="2.4" height="11" rx=".6" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path d="M4 6.5v11l7.5-5.5zM12.5 6.5v11L20 12z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3.5 9.5h3.2L11 6v12l-4.3-3.5H3.5z" fill="currentColor" stroke="none"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></symbol>
+    <symbol id="i-volume-down" viewBox="0 0 24 24"><path d="M3.5 9.5h3.2L11 6v12l-4.3-3.5H3.5z" fill="currentColor" stroke="none"/><path d="M14.8 9.4a3.7 3.7 0 0 1 0 5.2"/></symbol>
+    <symbol id="i-volume-up" viewBox="0 0 24 24"><path d="M3.5 9.5h3.2L11 6v12l-4.3-3.5H3.5z" fill="currentColor" stroke="none"/><path d="M14.8 9.4a3.7 3.7 0 0 1 0 5.2M17.4 7a7.1 7.1 0 0 1 0 10M20 4.6a10.5 10.5 0 0 1 0 14.8"/></symbol>
+  </svg>
+
+  <!-- Thanksgiving theme: outline shapes drifting behind the page, and string lights along the top and sides -->
+  <div class="festive-layer" aria-hidden="true">
+    <i class="festive-bokeh" style="--x: 2vw; --y: 10vh; --size: 150px; --c: var(--bulb-1); --dx: 40px; --dy: 30px; --dur: 34s; --delay: -6s"></i>
+    <i class="festive-bokeh" style="--x: 86vw; --y: 6vh; --size: 130px; --c: var(--bulb-3); --dx: -30px; --dy: 40px; --dur: 40s; --delay: -18s"></i>
+    <i class="festive-bokeh" style="--x: -3vw; --y: 56vh; --size: 180px; --c: var(--bulb-2); --dx: 30px; --dy: -40px; --dur: 46s; --delay: -30s"></i>
+    <i class="festive-bokeh" style="--x: 89vw; --y: 50vh; --size: 160px; --c: var(--bulb-1); --dx: -40px; --dy: -30px; --dur: 38s; --delay: -12s"></i>
+    <i class="festive-bokeh" style="--x: 28vw; --y: 88vh; --size: 170px; --c: var(--bulb-3); --dx: 50px; --dy: -20px; --dur: 44s; --delay: -22s"></i>
+    <i class="festive-bokeh" style="--x: 60vw; --y: 86vh; --size: 140px; --c: var(--bulb-2); --dx: -40px; --dy: -30px; --dur: 36s; --delay: -4s"></i>
+    <i class="festive-bokeh" style="--x: 44vw; --y: -6vh; --size: 150px; --c: var(--bulb-1); --dx: 40px; --dy: 20px; --dur: 42s; --delay: -26s"></i>
+    <i class="festive-bokeh" style="--x: 7vw; --y: 84vh; --size: 100px; --c: var(--bulb-3); --dx: 30px; --dy: -30px; --dur: 30s; --delay: -10s"></i>
+    <i class="festive-bokeh" style="--x: 93vw; --y: 82vh; --size: 110px; --c: var(--bulb-2); --dx: -20px; --dy: -40px; --dur: 32s; --delay: -16s"></i>
+    <i class="festive-bokeh" style="--x: 18vw; --y: 30vh; --size: 90px; --c: var(--bulb-3); --dx: 30px; --dy: 30px; --dur: 28s; --delay: -20s"></i>
+    <script src="themes/thanksgiving-scene.js?v=202611252134"></script>
+    <script src="themes/christmas-scene.js?v=202611252134"></script>
+    <script src="themes/daniel-scene.js?v=202611252134"></script>
+  </div>
+  <div class="pixel-surprise" id="pixel-surprise" aria-hidden="true"></div>
+  <div class="finger-check" id="finger-check" aria-hidden="true" hidden></div>
+  <div class="pixel-rare" aria-hidden="true"><svg class="pixel-rider" viewBox="0 0 15 16" shape-rendering="crispEdges"><use class="frame-a" href="#p-rider1"></use><use class="frame-b" href="#p-rider2"></use></svg></div>
+  <div class="festive-lights" aria-hidden="true">
+    <div class="light-strip top"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b></b><u></u></div>
+    <div class="light-strip side left"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b></b><u></u></div>
+    <div class="light-strip side right"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b></b><u></u></div>
+  </div>
+
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">fj</span>Touch Typing</div>
+      <div class="topbar-center">
+        <div class="focus-menu">
+          <button class="focus-button" id="focus-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="focus-list">
+            <span class="focus-label">Focus</span><span id="focus-name">Number row</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"></use></svg>
+          </button>
+          <ul class="focus-list" id="focus-list" role="listbox" aria-label="Focus area" hidden></ul>
+        </div>
+        <div class="segmented view-switch" role="group" aria-label="Practice type">
+          <button class="segment" type="button" data-view="course" aria-pressed="true">Course</button>
+          <button class="segment" type="button" data-view="practice" aria-pressed="false">Practice</button>
+          <button class="segment" type="button" data-view="text" aria-pressed="false">Text</button>
+          <button class="segment" type="button" data-view="fun" aria-pressed="false">Fun</button>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="today-menu">
+          <button class="button icon-button today-button" id="today-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="today-panel">
+            <span class="today-ring" aria-hidden="true"></span>
+          </button>
+          <div class="today-panel" id="today-panel" role="dialog" aria-labelledby="today-panel-title" hidden>
+            <p class="today-panel-title" id="today-panel-title">Today</p>
+            <div class="today-progress" id="today-progress">
+              <p class="today-figure" id="today-figure"></p>
+              <div class="bar" aria-hidden="true"><div class="bar-fill" id="today-fill"></div></div>
+              <p class="today-meta" id="today-meta"></p>
+            </div>
+            <div class="today-goal-row">
+              <p class="today-goal-label" id="daily-goal-label">Daily goal <small>minutes</small></p>
+              <div class="segmented today-goals" id="today-goals" role="group" aria-labelledby="daily-goal-label"></div>
+            </div>
+            <div class="today-warmup">
+              <div class="today-warmup-heading"><h3>Warm-up</h3><span id="warmup-estimate"></span></div>
+              <p class="today-warmup-note" id="warmup-note"></p>
+              <ol class="warmup-steps" id="warmup-steps"></ol>
+              <button class="button primary full" id="start-warmup" type="button">Start warm-up</button>
+            </div>
+          </div>
+        </div>
+        <button class="button icon-button" id="top-history" type="button" aria-pressed="false" aria-label="History and stats" title="History and stats"><svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg></button>
+        <div class="segmented layout-switch" role="group" aria-label="Layout">
+          <button class="segment" type="button" data-layout-option="sidebar" aria-pressed="true" title="Layout A · details in the sidebar" aria-label="Layout A, details in the sidebar"><svg class="icon" aria-hidden="true"><use href="#i-layout-sidebar"></use></svg>A</button>
+          <button class="segment" type="button" data-layout-option="dock" aria-pressed="false" title="Layout B · keyboard docked at the bottom" aria-label="Layout B, keyboard docked at the bottom"><svg class="icon" aria-hidden="true"><use href="#i-layout-dock"></use></svg>B</button>
+          <button class="segment" type="button" data-layout-option="focus" aria-pressed="false" title="Layout C · focus column" aria-label="Layout C, focus column"><svg class="icon" aria-hidden="true"><use href="#i-layout-focus"></use></svg>C</button>
+        </div>
+        <button class="button icon-button settings-button" id="toggle-settings" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="Settings" title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg></button>
+        <div class="segmented festive-switch" role="group" aria-label="Holiday themes">
+          <button class="segment festive-button" id="toggle-festive" type="button" aria-pressed="false" aria-label="Thanksgiving theme" title="Turn on the Thanksgiving theme"><svg class="icon" aria-hidden="true"><use href="#i-leaf"></use></svg></button>
+          <button class="segment" id="toggle-christmas" type="button" aria-pressed="false" aria-label="Christmas theme" title="Turn on the Christmas theme"><svg class="icon" aria-hidden="true"><use href="#i-candycane"></use></svg></button>
+        </div>
+        <button class="button icon-button" id="toggle-theme" type="button" aria-label="Switch to dark theme">
+          <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
+          <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
+        </button>
+        <div class="profile-menu">
+          <button class="button icon-button profile-button" id="profile-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="profile-panel">
+            <span class="avatar" id="profile-avatar" aria-hidden="true"></span>
+          </button>
+          <div class="profile-panel" id="profile-panel" role="dialog" aria-labelledby="profile-panel-title" hidden>
+            <p class="profile-panel-title" id="profile-panel-title">Profiles</p>
+            <ul class="profile-list" id="profile-list"></ul>
+            <form class="profile-form" id="profile-form" novalidate hidden>
+              <label class="profile-form-label" id="profile-form-label" for="profile-name">New profile name</label>
+              <div class="profile-form-row">
+                <input class="profile-input" id="profile-name" type="text" maxlength="24" autocomplete="off" spellcheck="false">
+                <button class="button primary" id="profile-save" type="submit">Create</button>
+              </div>
+              <p class="profile-form-error" id="profile-error" role="alert" hidden></p>
+            </form>
+            <div class="profile-actions">
+              <button class="text-button" id="profile-new" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>New profile</button>
+              <button class="text-button" id="profile-rename" type="button"><svg class="icon" aria-hidden="true"><use href="#i-pencil"></use></svg>Rename</button>
+              <button class="text-button danger" id="profile-delete" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>Delete</button>
+            </div>
+            <p class="profile-note">Each profile keeps its own progress, history and settings in this browser.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="workspace" id="workspace">
+      <div class="main-column">
+        <div class="page-heading" id="practice-heading">
+          <div class="page-heading-text">
+            <p class="eyebrow">
+              <span id="lesson-location"></span>
+              <a class="source-link" id="passage-source" target="_blank" rel="noopener noreferrer" hidden>Read source<svg class="icon" aria-hidden="true"><use href="#i-external"></use></svg></a>
+            </p>
+            <h1 class="page-title" id="lesson-title"></h1>
+            <p class="page-description" id="mode-description"></p>
+          </div>
+          <div class="heading-actions">
+            <button class="button ghost" id="open-course-map" type="button"><svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg>Course map</button>
+            <button class="button ghost" id="previous-drill" type="button"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg>Previous</button>
+            <button class="button" id="next-drill" type="button">
+              <svg class="icon icon-shuffle" aria-hidden="true"><use href="#i-shuffle"></use></svg>
+              <span id="next-drill-label">Next drill</span>
+              <svg class="icon icon-next" aria-hidden="true"><use href="#i-chevron-right"></use></svg>
+            </button>
+          </div>
+        </div>
+
+        <section class="card practice" aria-label="Typing drill">
+          <dl class="stats-strip" id="stats-strip">
+            <div class="stat stat-wpm" id="wpm-stat" hidden><dt>Words/min</dt><dd id="wpm-value">—</dd></div>
+            <div class="stat"><dt>Accuracy</dt><dd id="accuracy">—</dd></div>
+            <div class="stat"><dt>Keys/min</dt><dd id="speed">—</dd></div>
+            <div class="stat"><dt>Mistakes</dt><dd id="mistakes">0</dd></div>
+            <div class="stat"><dt>Time</dt><dd id="elapsed">0:00</dd></div>
+            <div class="stat stat-ghost" id="ghost-stat" title="Compared with a marker that moves at your best pace for this exercise" hidden><dt id="ghost-label">best pace</dt><dd id="ghost-value">—</dd></div>
+            <div class="stat stat-budget" id="budget-stat" hidden><dt id="budget-label">typos left</dt><dd id="budget-value">—</dd></div>
+          </dl>
+          <div class="typing-area" id="typing-area" tabindex="0" role="group" aria-label="Practice prompt" aria-describedby="typing-instructions">
+            <p class="sr-only" id="typing-instructions"></p>
+            <div class="prompt" id="prompt" aria-hidden="true"></div>
+            <div class="sr-only" id="remaining-prompt"></div>
+            <div class="progress-row">
+              <progress id="progress" value="0" max="40" aria-label="Round progress"></progress>
+              <span class="counter" id="counter" aria-hidden="true">0 / 40</span>
+            </div>
+          </div>
+          <div class="result-banner" id="result-banner" role="group" aria-labelledby="result-title" tabindex="-1" hidden>
+            <h2 class="result-title" id="result-title"></h2>
+            <p class="result-line" id="result-line"></p>
+            <dl class="result-figures" id="result-figures"></dl>
+            <p class="result-tip" id="result-tip"></p>
+            <div class="result-footer">
+              <div class="result-actions">
+                <button class="button primary" id="result-primary" type="button"><span id="result-primary-label">Try again</span><kbd>return</kbd></button>
+                <button class="button ghost" id="result-secondary" type="button"></button>
+                <button class="button ghost" id="result-practice" type="button" hidden>Practice missed keys</button>
+                <button class="button ghost" id="result-history" type="button"><svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg>History</button>
+              </div>
+              <p class="result-progress" id="result-progress"></p>
+            </div>
+          </div>
+          <div class="welcome" id="welcome" role="group" aria-labelledby="welcome-title" tabindex="-1" hidden>
+            <h2 class="welcome-title" id="welcome-title">Where would you like to start?</h2>
+            <div class="welcome-options">
+              <div class="welcome-option">
+                <h3>Start with the basics</h3>
+                <p>New to touch typing? Learn the letter rows first, then capitals and punctuation, in short lessons.</p>
+                <ol class="welcome-path">
+                  <li>Home row</li><li>Top row</li><li>Bottom row</li><li>Capitals and Shift</li><li>Punctuation</li>
+                </ol>
+                <button class="button primary" id="welcome-basics" type="button">Start with Home row<kbd>return</kbd></button>
+              </div>
+              <div class="welcome-option">
+                <h3>Choose a focus</h3>
+                <p>Already type? Go straight to the number row, code symbols, or any row you want to sharpen.</p>
+                <button class="button" id="welcome-focus" type="button">Choose a focus</button>
+              </div>
+            </div>
+          </div>
+          <div class="card-footer">
+            <p class="status" id="status" role="status"></p>
+            <p class="missed-inline" id="missed-inline" hidden></p>
+            <div class="footer-actions">
+              <p class="shortcuts"><kbd>esc</kbd><span id="escape-hint">reset</span><span class="shortcut-gap"></span><kbd>↩&#xFE0E; return</kbd><span id="enter-hint">next drill when done</span></p>
+              <button class="button icon-button" id="open-history" type="button" aria-label="Results history" title="Results history"><svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg></button>
+              <button class="button" id="new-round" type="button"><svg class="icon" aria-hidden="true"><use href="#i-reset"></use></svg><span id="new-round-label">Reset drill</span></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card keyboard-card" aria-labelledby="keyboard-title">
+          <div class="keyboard-header">
+            <div class="keyboard-heading">
+              <h2 class="card-title" id="keyboard-title">Keyboard guide</h2>
+              <p class="finger-guide" id="finger-guide"></p>
+            </div>
+            <div class="keyboard-controls">
+              <button class="switch-button" id="toggle-keyboard" type="button" role="switch" aria-checked="true" aria-controls="keyboard-figure"><span class="switch" aria-hidden="true"></span>Keyboard</button>
+              <button class="switch-button" id="toggle-hints" type="button" role="switch" aria-checked="true" aria-controls="keyboard-figure"><span class="switch" aria-hidden="true"></span>Key hints</button>
+              <button class="switch-button" id="toggle-finger-colors" type="button" role="switch" aria-checked="false" aria-controls="keyboard-figure"><span class="switch" aria-hidden="true"></span>Finger colors</button>
+              <button class="switch-button" id="toggle-sound" type="button" role="switch" aria-checked="false"><span class="switch" aria-hidden="true"></span>Sound</button>
+            </div>
+          </div>
+          <figure class="keyboard-figure" id="keyboard-figure">
+            <div class="keyboard" id="keyboard" aria-hidden="true"></div>
+            <figcaption class="finger-legend">
+              <span class="legend-item" data-zone="pinky"><span class="swatch"></span>Pinky</span>
+              <span class="legend-item" data-zone="ring"><span class="swatch"></span>Ring</span>
+              <span class="legend-item" data-zone="middle"><span class="swatch"></span>Middle</span>
+              <span class="legend-item" data-zone="index-left"><span class="swatch"></span>Left index</span>
+              <span class="legend-item" data-zone="index-right"><span class="swatch"></span>Right index</span>
+              <span class="legend-item" data-zone="thumb"><span class="swatch"></span>Thumbs</span>
+              <span class="legend-note">Shift with the opposite hand</span>
+            </figcaption>
+          </figure>
+          <p class="tip-inline"><strong>Tip</strong><span id="tip-inline-text"></span></p>
+        </section>
+      </div>
+
+      <aside class="sidebar" id="sidebar" aria-label="Practice details">
+        <section class="card side-card now-card" id="now-card" aria-label="Current practice"></section>
+
+        <section class="card side-card" aria-labelledby="settings-title">
+          <h2 class="card-title settings-title" id="settings-title">Drill settings</h2>
+          <div id="practice-settings" hidden>
+            <p class="field-label" id="drill-type-label">Drill type</p>
+            <div class="chip-grid" id="practice-types" role="group" aria-labelledby="drill-type-label"></div>
+            <div class="divider"></div>
+          </div>
+          <div id="sprint-settings" hidden>
+            <p class="field-label" id="sprint-type-label">Sprint</p>
+            <div class="chip-grid" id="sprint-types" role="group" aria-labelledby="sprint-type-label"></div>
+            <div class="divider"></div>
+          </div>
+          <div id="text-settings" hidden>
+            <p class="field-label" id="text-source-label">Source</p>
+            <div class="segmented source-switch" role="group" aria-labelledby="text-source-label">
+              <button class="segment" type="button" data-text-source="focus" aria-pressed="true"><span id="focus-source-name">Focus text</span><small>for this focus</small></button>
+              <button class="segment" type="button" data-text-source="books" aria-pressed="false">Books<small>classic passages</small></button>
+            </div>
+            <p class="field-label" id="passage-length-label">Passage length</p>
+            <div class="segmented passage-lengths" role="group" aria-labelledby="passage-length-label">
+              <button class="segment" type="button" data-passage-length="short" aria-pressed="false" aria-label="Short, up to 100 words">Short<small>≤100</small></button>
+              <button class="segment" type="button" data-passage-length="medium" aria-pressed="true" aria-label="Medium, 101 to 200 words">Medium<small>101–200</small></button>
+              <button class="segment" type="button" data-passage-length="long" aria-pressed="false" aria-label="Long, 201 to 300 words">Long<small>201–300</small></button>
+            </div>
+          </div>
+          <div id="length-settings">
+            <div class="field-row">
+              <label for="drill-length">Length</label>
+              <output class="length-value" id="drill-length-value" for="drill-length" aria-hidden="true"></output>
+            </div>
+            <input type="range" id="drill-length" min="120" max="240" step="10">
+            <div class="range-scale" aria-hidden="true"><span>120</span><span>180</span><span>240</span></div>
+          </div>
+          <div id="typo-settings">
+            <div class="divider"></div>
+            <p class="field-label" id="typo-handling-label">On a typo</p>
+            <div class="segmented typo-switch" role="group" aria-labelledby="typo-handling-label" aria-describedby="correction-help">
+              <button class="segment" type="button" data-typo-handling="stop" aria-pressed="true">Stop<small>at the key</small></button>
+              <button class="segment" type="button" data-typo-handling="delete" aria-pressed="false">Delete<small>to continue</small></button>
+            </div>
+            <p class="field-help" id="correction-help"></p>
+            <div class="divider"></div>
+            <p class="field-label" id="reset-mode-label">Auto-reset</p>
+            <div class="chip-grid" id="reset-modes" role="group" aria-labelledby="reset-mode-label" aria-describedby="typo-limit-help"></div>
+            <div class="field-row custom-limit" id="custom-limit-row" hidden>
+              <span class="field-label" id="typo-limit-label">Typo limit</span>
+              <div class="stepper" role="group" aria-labelledby="typo-limit-label" aria-describedby="typo-limit-help">
+                <button class="stepper-button" id="typo-limit-down" type="button" aria-label="Allow fewer typos">−</button>
+                <output class="stepper-value" id="typo-limit-value" aria-live="polite">5</output>
+                <button class="stepper-button" id="typo-limit-up" type="button" aria-label="Allow more typos">+</button>
+              </div>
+            </div>
+            <p class="field-help" id="typo-limit-help"></p>
+          </div>
+          <div id="ghost-settings">
+            <div class="divider"></div>
+            <button class="switch-button settings-switch" id="toggle-ghost" type="button" role="switch" aria-checked="true" aria-describedby="ghost-help"><span class="switch" aria-hidden="true"></span>Race your best</button>
+            <p class="field-help" id="ghost-help">A marker moves through the prompt at your best pace for this exercise, from runs at 95% accuracy or better.</p>
+          </div>
+        </section>
+
+        <section class="card side-card" aria-labelledby="misses-title">
+          <div class="card-heading">
+            <h2 class="card-title" id="misses-title">Most missed</h2>
+            <span class="card-meta" id="misses-scope">This drill</span>
+          </div>
+          <p class="empty-note" id="empty-misses">Missed keys will show up here during the round.</p>
+          <ul class="miss-list" id="miss-list" hidden></ul>
+        </section>
+
+        <section class="card side-card" id="progress-card" aria-labelledby="progress-title">
+          <div class="card-heading">
+            <h2 class="card-title" id="progress-title">Course progress</h2>
+            <span class="card-meta mono" id="progress-total"></span>
+          </div>
+          <ul class="section-progress" id="section-progress"></ul>
+          <button class="button full" id="open-library-side" type="button"><svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg>Open course map</button>
+        </section>
+
+        <section class="card side-card tip-card" aria-labelledby="tip-title">
+          <h2 class="tip-label" id="tip-title">Tip</h2>
+          <p id="practice-tip-text"></p>
+        </section>
+      </aside>
+    </div>
+
+    <div class="library-page" id="library" hidden>
+      <div class="page-heading">
+        <div class="page-heading-text">
+          <button class="back-link" id="close-library" type="button"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg><span id="close-library-label">Back</span></button>
+          <h1 class="page-title" id="course-title">Course map</h1>
+          <p class="page-description" id="course-summary"></p>
+        </div>
+        <div class="library-summary">
+          <div class="overall-progress">
+            <div class="field-row"><span id="library-progress-label"></span><span class="mono" id="library-progress-percent"></span></div>
+            <div class="bar large" aria-hidden="true"><div class="bar-fill" id="library-progress-fill"></div></div>
+          </div>
+          <button class="button primary" id="continue-drill" type="button"><span id="continue-drill-label"></span><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg></button>
+        </div>
+      </div>
+      <div class="library-sections" id="library-sections"></div>
+    </div>
+
+    <div class="library-page history-page" id="history" hidden>
+      <div class="page-heading">
+        <div class="page-heading-text">
+          <button class="back-link" id="close-history" type="button"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"></use></svg><span>Back</span></button>
+          <h1 class="page-title">History</h1>
+          <p class="page-description" id="history-summary"></p>
+        </div>
+        <button class="button ghost" id="clear-history" type="button">Clear history</button>
+      </div>
+      <p class="history-empty" id="history-empty">Finish a drill, round, passage or sprint and it will show up here.</p>
+      <div class="history-content" id="history-content">
+        <section class="history-section" aria-labelledby="overview-title">
+          <div class="section-heading">
+            <h2 class="section-title" id="overview-title">Overview</h2>
+            <div class="stats-filters">
+              <div class="segmented" id="history-range" role="group" aria-label="Time range"></div>
+              <div class="segmented" id="history-kind" role="group" aria-label="Exercise type"></div>
+            </div>
+          </div>
+          <p class="history-empty" id="overview-empty" hidden></p>
+          <div class="stat-tiles" id="history-tiles"></div>
+          <section class="card chart-card" id="trend-card" aria-labelledby="trend-title">
+            <div class="chart-heading">
+              <h3 class="card-title" id="trend-title">Speed and accuracy</h3>
+              <ul class="chart-legend" id="trend-legend">
+                <li><span class="legend-dot" aria-hidden="true"></span>Each run</li>
+                <li><span class="legend-line" aria-hidden="true"></span><span id="trend-average-label">Average of the last 5</span></li>
+              </ul>
+            </div>
+            <div class="chart" id="trend-chart"></div>
+          </section>
+          <section class="card chart-card" id="activity-card" aria-labelledby="activity-title">
+            <div class="chart-heading">
+              <h3 class="card-title" id="activity-title">Time typing</h3>
+              <p class="card-meta" id="activity-meta"></p>
+            </div>
+            <div class="chart" id="activity-chart"></div>
+          </section>
+          <section class="card table-card" id="breakdown-card" aria-labelledby="breakdown-title">
+            <h3 class="card-title" id="breakdown-title">By exercise type</h3>
+            <table class="history-table" id="breakdown-table"></table>
+          </section>
+          <section class="card table-card" id="sprint-card" aria-labelledby="sprint-title">
+            <h3 class="card-title" id="sprint-title">Sprint times</h3>
+            <table class="history-table" id="sprint-table"></table>
+          </section>
+        </section>
+        <section class="history-section" aria-labelledby="keys-title">
+          <div class="section-heading">
+            <h2 class="section-title" id="keys-title">Keys <small>All time</small></h2>
+            <p class="card-meta" id="keys-meta"></p>
+            <div class="segmented keys-mode" id="keys-mode" role="group" aria-label="Show keys by">
+              <button class="segment" type="button" data-option="misses" aria-pressed="true">Misses</button>
+              <button class="segment" type="button" data-option="speed" aria-pressed="false">Speed</button>
+            </div>
+          </div>
+          <div class="card keys-card" id="keys-card">
+            <div class="keymap-block">
+              <h3 class="card-title" id="keymap-title">Miss rate by key</h3>
+              <div class="keymap" id="keymap"></div>
+              <ul class="heat-legend" id="heat-legend" aria-label="Miss rate scale"></ul>
+            </div>
+            <div class="weak-block">
+              <h3 class="card-title" id="weak-title">Keys to work on</h3>
+              <ol class="weak-list" id="weak-list"></ol>
+            </div>
+          </div>
+        </section>
+        <section class="history-section" aria-labelledby="results-title">
+          <div class="section-heading">
+            <h2 class="section-title" id="results-title">All results</h2>
+          </div>
+          <div class="history-days" id="history-days"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- Code for the Code symbols focus. Each sample starts with "@@ <language> <title>". Leading spaces are
+       indentation, which fills in automatically while typing; every other character, and Return at each
+       line end, is typed. Keep lines under about 60 characters and the text plain ASCII. -->
+
+  <script src="data/code-samples.js?v=202611252134"></script>
+  <script src="data/passages.js?v=202611252134"></script>
+  <script src="js/dom.js?v=202611252134"></script>
+  <script src="js/random.js?v=202611252134"></script>
+  <script src="js/tips.js?v=202611252134"></script>
+  <script src="js/content.js?v=202611252134"></script>
+  <script src="js/code.js?v=202611252134"></script>
+  <script src="js/courses.js?v=202611252134"></script>
+  <script src="js/settings.js?v=202611252134"></script>
+  <script src="js/timing.js?v=202611252134"></script>
+  <script src="js/theme.js?v=202611252134"></script>
+  <script src="js/course-map.js?v=202611252134"></script>
+  <script src="js/history.js?v=202611252134"></script>
+  <script src="js/keyboard.js?v=202611252134"></script>
+  <script src="js/sound.js?v=202611252134"></script>
+  <script src="js/practice.js?v=202611252134"></script>
+  <script src="js/controls.js?v=202611252134"></script>
+  <script src="js/rounds.js?v=202611252134"></script>
+  <script src="js/results.js?v=202611252134"></script>
+  <script src="js/today.js?v=202611252134"></script>
+  <script src="js/typing.js?v=202611252134"></script>
+  <script src="themes/daniel.js?v=202611252134"></script>
+  <script src="js/menus.js?v=202611252134"></script>
+  <script src="js/main.js?v=202611252134"></script>
+</body>
+</html>
