@@ -5,3 +5,6 @@ Email Validator v2 at `/email/` (Email Inspector), which inspects a message's SP
 browser. Its files keep the `v2_` names they have in the private `sites` repository, where it's developed, so
 they copy across as they are; `v2_index.html` there is `email/index.html` here. The old address,
 `/v2_index.html`, redirects to `/email/`.
+
+Touch Typing Practice is at [veryslop.xyz](https://veryslop.xyz/), from the `iviv/veryslop` repository. `/tt/` here
+only redirects to it.
