@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Ivaliy Ivanov, infrastructure engineer working on scalable backend systems, cloud infrastructure, and observability.">
   <title>Ivaliy Ivanov · Infrastructure Engineer</title>
   <link rel="canonical" href="https://ivaliy.com/">
@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;550;600;650&amp;family=Instrument+Serif&amp;display=swap">
   <style>
     :root {
-      color-scheme: light;
+      color-scheme: light dark;
       --paper: #fbf9f4;
       --ink: #24201b;
       --muted: #58534c;
@@ -20,6 +20,16 @@
       --accent: #943e2c;
       --sans: 'Instrument Sans', 'Helvetica Neue', system-ui, sans-serif;
       --serif: 'Instrument Serif', Georgia, serif;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #1b1815;
+        --ink: #ebe4d9;
+        --muted: #aea597;
+        --line: #3b352e;
+        --accent: #e2917a;
+      }
     }
 
     *, *::before, *::after { box-sizing: border-box; }
