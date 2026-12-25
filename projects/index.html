@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Small utilities by Ivaliy Ivanov, mostly for macOS.">
+  <title>Slop Utilities · Ivaliy Ivanov</title>
+  <link rel="canonical" href="https://ivaliy.com/projects/">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;550;600;650&amp;family=Instrument+Serif&amp;display=swap">
+  <script>
+    // Runs before the page is drawn, so a saved theme doesn't flash.
+    try {
+      const saved = localStorage.getItem('theme');
+      if (saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved;
+    } catch {}
+  </script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      /* The dark colors are from Tokyo Night. */
+      --paper: light-dark(#fbf9f4, #1a1b26);
+      --ink: light-dark(#24201b, #c0caf5);
+      --muted: light-dark(#58534c, #9aa5ce);
+      --line: light-dark(#dbd3c8, #363b54);
+      --accent: light-dark(#943e2c, #7aa2f7);
+      --sans: 'Instrument Sans', 'Helvetica Neue', system-ui, sans-serif;
+      --serif: 'Instrument Serif', Georgia, serif;
+    }
+
+    /* Set by the theme switch. With no data-theme, the page follows the system. */
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.52 var(--sans); }
+    h1, h2, p, ul { margin: 0; }
+    a { color: inherit; text-decoration: none; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
+
+    .page { width: min(100%, 72rem); margin-inline: auto; padding: 0 clamp(1.5rem, 6.6vw, 4.75rem) 4rem; }
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: .75rem;
+      padding-top: clamp(1.625rem, 5.5vw, 4rem);
+      color: var(--accent);
+      font-size: .875rem;
+      font-weight: 600;
+    }
+
+    .top a:hover { text-decoration: underline; text-underline-offset: .25em; }
+    .theme-switch {
+      display: flex;
+      margin: 0;
+      padding: .125rem;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+    }
+
+    .theme-switch[hidden] { display: none; }
+    .theme-switch label {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 2rem;
+      height: 1.625rem;
+      border-radius: 999px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .theme-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+    .theme-switch svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .theme-switch label:hover { color: var(--accent); }
+    .theme-switch label:has(:checked) { background: var(--line); color: var(--ink); }
+    .theme-switch label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    h1 { margin-block: .75rem; font-size: clamp(2.5rem, 6.25vw, 4.125rem); font-weight: 550; line-height: 1.03; letter-spacing: -.045em; }
+    .lead { max-width: 46ch; padding-bottom: 2rem; font-size: clamp(1rem, 1.85vw, 1.125rem); line-height: 1.48; }
+
+    .utility { padding-block: 2.25rem 2.75rem; border-top: 1px solid var(--line); }
+    .about { display: grid; grid-template-columns: minmax(10.625rem, .5fr) minmax(0, 1fr); gap: .25rem 1.5rem; align-items: baseline; }
+    h2 { font: 400 2.25rem/1.06 var(--serif); letter-spacing: -.02em; }
+    .platform { grid-row: 2; color: var(--muted); font-size: .875rem; }
+    .description { grid-column: 2; grid-row: 1 / 3; max-width: 60ch; }
+
+    /* Each shot grows by its own proportions, so the shots in a row are equally tall. */
+    .shots { display: flex; align-items: flex-start; gap: 1rem; margin-top: 1.5rem; padding: 0; list-style: none; }
+    .shots li { flex: var(--ratio) 1 0; min-width: 0; max-width: var(--width); }
+    .shots a { display: block; }
+    .shots img { display: block; width: 100%; height: auto; border-radius: .5rem; filter: drop-shadow(0 0 1px var(--muted)); }
+
+    /* Light shots in light mode, dark ones in dark. A hidden lazy image isn't downloaded. */
+    .shots .on-dark, :root[data-theme="dark"] .shots .on-light { display: none; }
+    :root[data-theme="dark"] .shots .on-dark { display: block; }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .shots .on-light { display: none; }
+      :root:not([data-theme="light"]) .shots .on-dark { display: block; }
+    }
+
+    @media (max-width: 44rem) {
+      .theme-switch label { width: 2.75rem; height: 2.25rem; }
+      .about { grid-template-columns: 1fr; }
+      .platform, .description { grid-column: 1; grid-row: auto; }
+      .description { margin-top: .5rem; }
+      .shots { flex-direction: column; }
+      .shots li { flex: none; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header>
+      <div class="top">
+        <a href="/"><span aria-hidden="true">←</span> Ivaliy Ivanov</a>
+        <div class="theme-switch" role="radiogroup" aria-label="Color theme" hidden>
+          <label title="Dark">
+            <input type="radio" name="theme" value="dark" aria-label="Dark">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z"/></svg>
+          </label>
+          <label title="System">
+            <input type="radio" name="theme" value="system" aria-label="System" checked>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8 21h8M12 17v4"/></svg>
+          </label>
+          <label title="Light">
+            <input type="radio" name="theme" value="light" aria-label="Light">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          </label>
+        </div>
+      </div>
+      <h1>Slop Utilities</h1>
+      <p class="lead">Small tools, mostly for macOS.</p>
+    </header>
+
+      <section class="utility" id="slopmop" aria-labelledby="slopmop-heading">
+        <div class="about">
+          <h2 id="slopmop-heading">SlopMop</h2>
+          <p class="platform">macOS</p>
+          <p class="description">Shows your disk as squares sized by the space each folder takes, finds what can go, and moves it to the Trash once you have looked it over.</p>
+        </div>
+        <ul class="shots">
+          <li style="--ratio: 1.610; --width: 1000px">
+            <a class="on-light" href="shots/slopmop-1-light.webp"><img src="shots/slopmop-1-light.webp" width="2000" height="1242" loading="lazy" alt="The SlopMop map of a home folder as colored squares, with details of the selected file"></a>
+            <a class="on-dark" href="shots/slopmop-1-dark.webp"><img src="shots/slopmop-1-dark.webp" width="2000" height="1242" loading="lazy" alt="The SlopMop map of a home folder as colored squares, with details of the selected file"></a>
+          </li>
+          <li style="--ratio: 1.610; --width: 1000px">
+            <a class="on-light" href="shots/slopmop-2-light.webp"><img src="shots/slopmop-2-light.webp" width="2000" height="1242" loading="lazy" alt="The SlopMop list of files untouched for a year, largest first"></a>
+            <a class="on-dark" href="shots/slopmop-2-dark.webp"><img src="shots/slopmop-2-dark.webp" width="2000" height="1242" loading="lazy" alt="The SlopMop list of files untouched for a year, largest first"></a>
+          </li>
+          <li style="--ratio: 1.610; --width: 1000px">
+            <a class="on-light" href="shots/slopmop-3-light.webp"><img src="shots/slopmop-3-light.webp" width="2000" height="1242" loading="lazy" alt="SlopMop asking to review four items before they move to the Trash"></a>
+            <a class="on-dark" href="shots/slopmop-3-dark.webp"><img src="shots/slopmop-3-dark.webp" width="2000" height="1242" loading="lazy" alt="SlopMop asking to review four items before they move to the Trash"></a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="utility" id="scopy" aria-labelledby="scopy-heading">
+        <div class="about">
+          <h2 id="scopy-heading">Scopy</h2>
+          <p class="platform">macOS</p>
+          <p class="description">A small clipboard history in the menu bar. Search it, pin things, paste with the keyboard. Copies that look like passwords or tokens are masked and soon forgotten.</p>
+        </div>
+        <ul class="shots">
+          <li style="--ratio: 0.861; --width: 360px">
+            <a class="on-light" href="shots/scopy-1-light.webp"><img src="shots/scopy-1-light.webp" width="720" height="836" loading="lazy" alt="The Scopy popup with a list of copied items, one pinned and one token masked"></a>
+            <a class="on-dark" href="shots/scopy-1-dark.webp"><img src="shots/scopy-1-dark.webp" width="720" height="836" loading="lazy" alt="The Scopy popup with a list of copied items, one pinned and one token masked"></a>
+          </li>
+          <li style="--ratio: 2.169; --width: 360px">
+            <a class="on-light" href="shots/scopy-2-light.webp"><img src="shots/scopy-2-light.webp" width="720" height="332" loading="lazy" alt="The Scopy popup filtered by a search"></a>
+            <a class="on-dark" href="shots/scopy-2-dark.webp"><img src="shots/scopy-2-dark.webp" width="720" height="332" loading="lazy" alt="The Scopy popup filtered by a search"></a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="utility" id="betterdrag" aria-labelledby="betterdrag-heading">
+        <div class="about">
+          <h2 id="betterdrag-heading">BetterDrag</h2>
+          <p class="platform">macOS</p>
+          <p class="description">Hold Fn and move the pointer to drag a window from anywhere, or Fn and Control to resize it. Touch a screen edge to snap to halves and thirds.</p>
+        </div>
+        <ul class="shots">
+          <li style="--ratio: 1.565; --width: 640px">
+            <a class="on-light" href="shots/betterdrag-1-light.webp"><img src="shots/betterdrag-1-light.webp" width="1280" height="818" loading="lazy" alt="BetterDrag settings with switches for snapping, the trackpad tick and keyboard shortcuts"></a>
+            <a class="on-dark" href="shots/betterdrag-1-dark.webp"><img src="shots/betterdrag-1-dark.webp" width="1280" height="818" loading="lazy" alt="BetterDrag settings with switches for snapping, the trackpad tick and keyboard shortcuts"></a>
+          </li>
+          <li style="--ratio: 0.932; --width: 640px">
+            <a class="on-light" href="shots/betterdrag-2-light.webp"><img src="shots/betterdrag-2-light.webp" width="1280" height="1374" loading="lazy" alt="The BetterDrag keymap for moving, resizing and snapping windows"></a>
+            <a class="on-dark" href="shots/betterdrag-2-dark.webp"><img src="shots/betterdrag-2-dark.webp" width="1280" height="1374" loading="lazy" alt="The BetterDrag keymap for moving, resizing and snapping windows"></a>
+          </li>
+          <li style="--ratio: 1.600; --width: 1000px">
+            <a class="on-light" href="shots/betterdrag-3-light.webp"><img src="shots/betterdrag-3-light.webp" width="2000" height="1250" loading="lazy" alt="A preview over the left half of the screen shows where the dragged window will snap"></a>
+            <a class="on-dark" href="shots/betterdrag-3-dark.webp"><img src="shots/betterdrag-3-dark.webp" width="2000" height="1250" loading="lazy" alt="A preview over the left half of the screen shows where the dragged window will snap"></a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="utility" id="insomnia" aria-labelledby="insomnia-heading">
+        <div class="about">
+          <h2 id="insomnia-heading">Insomnia</h2>
+          <p class="platform">macOS</p>
+          <p class="description">Keeps the Mac awake from the menu bar, for a while or until you say stop. It can also turn just the screen off and wake it again remotely.</p>
+        </div>
+        <ul class="shots">
+          <li style="--ratio: 0.719; --width: 348px">
+            <a class="on-light" href="shots/insomnia-1-light.webp"><img src="shots/insomnia-1-light.webp" width="696" height="968" loading="lazy" alt="The Insomnia menu while it keeps the Mac awake indefinitely"></a>
+            <a class="on-dark" href="shots/insomnia-1-dark.webp"><img src="shots/insomnia-1-dark.webp" width="696" height="968" loading="lazy" alt="The Insomnia menu while it keeps the Mac awake indefinitely"></a>
+          </li>
+          <li style="--ratio: 0.872; --width: 443px">
+            <a class="on-light" href="shots/insomnia-2-light.webp"><img src="shots/insomnia-2-light.webp" width="886" height="1016" loading="lazy" alt="The Insomnia menu with times from 15 minutes to 8 hours"></a>
+            <a class="on-dark" href="shots/insomnia-2-dark.webp"><img src="shots/insomnia-2-dark.webp" width="886" height="1016" loading="lazy" alt="The Insomnia menu with times from 15 minutes to 8 hours"></a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="utility" id="insomnia-lt" aria-labelledby="insomnia-lt-heading">
+        <div class="about">
+          <h2 id="insomnia-lt-heading">Insomnia Lite</h2>
+          <p class="platform">macOS</p>
+          <p class="description">The keep-awake part of Insomnia and nothing else. It has no network access and asks for no special permissions.</p>
+        </div>
+      </section>
+
+      <section class="utility" id="ssslop" aria-labelledby="ssslop-heading">
+        <div class="about">
+          <h2 id="ssslop-heading">ssslop</h2>
+          <p class="platform">macOS, iPad and iPhone</p>
+          <p class="description">An SSH terminal with tabs, tmux and Mosh. Its key is made in the Secure Enclave and never leaves the device.</p>
+        </div>
+        <ul class="shots">
+          <li style="--ratio: 1.590; --width: 1000px">
+            <a class="on-light" href="shots/ssslop-1-light.webp"><img src="shots/ssslop-1-light.webp" width="2000" height="1258" loading="lazy" alt="An ssslop terminal in a split tmux session, with the saved hosts beside it"></a>
+            <a class="on-dark" href="shots/ssslop-1-dark.webp"><img src="shots/ssslop-1-dark.webp" width="2000" height="1258" loading="lazy" alt="An ssslop terminal in a split tmux session, with the saved hosts beside it"></a>
+          </li>
+          <li style="--ratio: 1.590; --width: 1000px">
+            <a class="on-light" href="shots/ssslop-2-light.webp"><img src="shots/ssslop-2-light.webp" width="2000" height="1258" loading="lazy" alt="The ssslop settings for unlocking, pasting, the terminal and its colors"></a>
+            <a class="on-dark" href="shots/ssslop-2-dark.webp"><img src="shots/ssslop-2-dark.webp" width="2000" height="1258" loading="lazy" alt="The ssslop settings for unlocking, pasting, the terminal and its colors"></a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="utility" id="slopshell" aria-labelledby="slopshell-heading">
+        <div class="about">
+          <h2 id="slopshell-heading">slopshell</h2>
+          <p class="platform">macOS and iPad</p>
+          <p class="description">A real Linux shell that runs on the device itself, with Alpine packages, tabs, split panes and access to the folders you pick.</p>
+        </div>
+        <ul class="shots">
+          <li style="--ratio: 1.590; --width: 1000px">
+            <a class="on-light" href="shots/slopshell-1-light.webp"><img src="shots/slopshell-1-light.webp" width="2000" height="1258" loading="lazy" alt="slopshell with three panes: a git history, htop and a diff"></a>
+            <a class="on-dark" href="shots/slopshell-1-dark.webp"><img src="shots/slopshell-1-dark.webp" width="2000" height="1258" loading="lazy" alt="slopshell with three panes: a git history, htop and a diff"></a>
+          </li>
+          <li style="--ratio: 1.590; --width: 1000px">
+            <a class="on-light" href="shots/slopshell-2-light.webp"><img src="shots/slopshell-2-light.webp" width="2000" height="1258" loading="lazy" alt="slopshell with a Python file in vim next to the Yazi file manager"></a>
+            <a class="on-dark" href="shots/slopshell-2-dark.webp"><img src="shots/slopshell-2-dark.webp" width="2000" height="1258" loading="lazy" alt="slopshell with a Python file in vim next to the Yazi file manager"></a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="utility" id="slopbook" aria-labelledby="slopbook-heading">
+        <div class="about">
+          <h2 id="slopbook-heading">slopbook</h2>
+          <p class="platform">iPad and iPhone</p>
+          <p class="description">A notes app that keeps plain Markdown files on the device and syncs them with one GitHub repository. It draws Mermaid diagrams too.</p>
+        </div>
+        <ul class="shots">
+          <li style="--ratio: 1.450; --width: 1000px">
+            <a class="on-light" href="shots/slopbook-1-light.webp"><img src="shots/slopbook-1-light.webp" width="2000" height="1379" loading="lazy" alt="A slopbook note about brewing coffee, with a flowchart and a table"></a>
+            <a class="on-dark" href="shots/slopbook-1-dark.webp"><img src="shots/slopbook-1-dark.webp" width="2000" height="1379" loading="lazy" alt="A slopbook note about brewing coffee, with a flowchart and a table"></a>
+          </li>
+          <li style="--ratio: 1.450; --width: 1000px">
+            <a class="on-light" href="shots/slopbook-2-light.webp"><img src="shots/slopbook-2-light.webp" width="2000" height="1379" loading="lazy" alt="A slopbook note about sourdough, with a Gantt chart and a checklist"></a>
+            <a class="on-dark" href="shots/slopbook-2-dark.webp"><img src="shots/slopbook-2-dark.webp" width="2000" height="1379" loading="lazy" alt="A slopbook note about sourdough, with a Gantt chart and a checklist"></a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="utility" id="vimslop" aria-labelledby="vimslop-heading">
+        <div class="about">
+          <h2 id="vimslop-heading">vimslop</h2>
+          <p class="platform">Safari on iPad and iPhone</p>
+          <p class="description">Vim keys for Safari with a hardware keyboard: scroll with j and k, follow links by letter, search with a slash, and switch tabs.</p>
+        </div>
+        <ul class="shots">
+          <li style="--ratio: 1.600; --width: 1000px">
+            <a class="on-light" href="shots/vimslop-1-light.webp"><img src="shots/vimslop-1-light.webp" width="2000" height="1250" loading="lazy" alt="A web page in which every link carries a letter to type"></a>
+            <a class="on-dark" href="shots/vimslop-1-dark.webp"><img src="shots/vimslop-1-dark.webp" width="2000" height="1250" loading="lazy" alt="A web page in which every link carries a letter to type"></a>
+          </li>
+          <li style="--ratio: 1.600; --width: 1000px">
+            <a class="on-light" href="shots/vimslop-2-light.webp"><img src="shots/vimslop-2-light.webp" width="2000" height="1250" loading="lazy" alt="A web page with the matches for a search highlighted and a find bar at the bottom"></a>
+            <a class="on-dark" href="shots/vimslop-2-dark.webp"><img src="shots/vimslop-2-dark.webp" width="2000" height="1250" loading="lazy" alt="A web page with the matches for a search highlighted and a find bar at the bottom"></a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="utility" id="bgpslon" aria-labelledby="bgpslon-heading">
+        <div class="about">
+          <h2 id="bgpslon-heading">BGPSlon</h2>
+          <p class="platform">Web app, runs locally</p>
+          <p class="description">Learn BGP by replaying real routing incidents from public RIPE data. Five lessons, seven mystery cases, and a small made-up internet to break.</p>
+        </div>
+        <ul class="shots">
+          <li style="--ratio: 1.600; --width: 1000px">
+            <a class="on-light" href="shots/bgpslon-1-light.webp"><img src="shots/bgpslon-1-light.webp" width="2000" height="1250" loading="lazy" alt="A BGPSlon lesson: a chart of which network announces a prefix, and a map of the paths to it"></a>
+            <a class="on-dark" href="shots/bgpslon-1-dark.webp"><img src="shots/bgpslon-1-dark.webp" width="2000" height="1250" loading="lazy" alt="A BGPSlon lesson: a chart of which network announces a prefix, and a map of the paths to it"></a>
+          </li>
+          <li style="--ratio: 1.600; --width: 1000px">
+            <a class="on-light" href="shots/bgpslon-2-light.webp"><img src="shots/bgpslon-2-light.webp" width="2000" height="1250" loading="lazy" alt="The BGPSlon playground: eight experiments and a map of a small made-up internet"></a>
+            <a class="on-dark" href="shots/bgpslon-2-dark.webp"><img src="shots/bgpslon-2-dark.webp" width="2000" height="1250" loading="lazy" alt="The BGPSlon playground: eight experiments and a map of a small made-up internet"></a>
+          </li>
+          <li style="--ratio: 1.600; --width: 1000px">
+            <a class="on-light" href="shots/bgpslon-3-light.webp"><img src="shots/bgpslon-3-light.webp" width="2000" height="1250" loading="lazy" alt="A BGPSlon mystery case with clues, a timeline and possible answers"></a>
+            <a class="on-dark" href="shots/bgpslon-3-dark.webp"><img src="shots/bgpslon-3-dark.webp" width="2000" height="1250" loading="lazy" alt="A BGPSlon mystery case with clues, a timeline and possible answers"></a>
+          </li>
+        </ul>
+      </section>
+  </main>
+  <script>
+    const themeSwitch = document.querySelector('.theme-switch');
+    const root = document.documentElement;
+    themeSwitch.querySelector(`[value="${root.dataset.theme ?? 'system'}"]`).checked = true;
+    themeSwitch.hidden = false;
+    themeSwitch.addEventListener('change', ({ target }) => {
+      const theme = target.value;
+      if (theme === 'system') delete root.dataset.theme;
+      else root.dataset.theme = theme;
+      try {
+        if (theme === 'system') localStorage.removeItem('theme');
+        else localStorage.setItem('theme', theme);
+      } catch {}
+    });
+  </script>
+</body>
+</html>

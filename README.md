@@ -8,3 +8,5 @@ they copy across as they are; `v2_index.html` there is `email/index.html` here. 
 
 Touch Typing Practice is at [veryslop.xyz](https://veryslop.xyz/), from the `iviv/veryslop` repository. `/tt/` here
 only redirects to it.
+
+The utilities page at `/projects/` is developed in the private `iviv/projects` repository and copied over as it is.
