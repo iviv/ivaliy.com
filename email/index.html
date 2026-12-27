@@ -46,89 +46,110 @@
 
     <main>
         <div id="drop-zone">
-            <span class="drop-icon" aria-hidden="true">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 15V3m-5 5 5-5 5 5"/>
-                    <path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/>
-                </svg>
-            </span>
-            <p class="drop-title">Drop an <code>.eml</code> file here</p>
-            <p class="drop-hint"></p>
-            <button type="button" class="file-picker btn btn-primary">Choose file</button>
+            <div class="drop-row">
+                <span class="drop-icon" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 15V3m-5 5 5-5 5 5"/>
+                        <path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/>
+                    </svg>
+                </span>
+                <div class="drop-text">
+                    <h2 class="drop-title"></h2>
+                    <p class="drop-hint">Works anywhere on this page. Headers alone are fine too.</p>
+                </div>
+                <button type="button" class="file-picker btn btn-primary">Choose file</button>
+            </div>
+            <div class="paste-container">
+                <label for="paste-input">Raw source</label>
+                <textarea id="paste-input" class="paste-area" placeholder="Received: from…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+            </div>
+            <p class="drop-privacy">
+                <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+                <span>The email is read in this tab and isn't uploaded. Checks look up its domains and server IPs.</span>
+            </p>
         </div>
         <input type="file" id="file-input" class="hidden" accept=".eml,.txt">
         <div id="error-msg" class="error hidden" role="alert"></div>
 
-        <div id="results" class="hidden">
-            <nav id="jump-bar" class="jump-bar" aria-label="Jump to a section"></nav>
-            <section class="section" id="section-summary">
-                <h2 class="section-heading">
-                    <span>Summary<span id="summary-glance" class="glance" hidden></span></span>
-                    <span class="header-controls"><button type="button" id="copy-report" class="btn btn-secondary report-btn" title="Copy a plain-text report of these results">Copy report</button></span>
-                </h2>
-                <div id="summary-output"></div>
+        <div id="start-extras">
+            <section class="start-block">
+                <h2>Or try an example</h2>
+                <div id="examples" class="examples"></div>
             </section>
-            <section class="section" id="section-content">
-                <h2 class="section-heading">
-                    <span>Message Content</span>
-                    <span class="header-controls"><button type="button" class="toggle-section-btn" aria-controls="content-output" aria-expanded="true" title="Collapse section"></button></span>
-                </h2>
-                <div id="content-output"></div>
-            </section>
-            <section class="section" id="section-dmarc">
-                <h2 class="section-heading">
-                    <span>DMARC Analysis</span>
-                    <span class="header-controls"><button type="button" class="toggle-section-btn" aria-controls="dmarc-output" aria-expanded="true" title="Collapse section"></button></span>
-                </h2>
-                <div id="dmarc-output"></div>
-            </section>
-            <section class="section" id="section-spf">
-                <h2 class="section-heading">
-                    <span>SPF Record</span>
-                    <span class="header-controls"><button type="button" class="toggle-section-btn" aria-controls="spf-output" aria-expanded="true" title="Collapse section"></button></span>
-                </h2>
-                <div id="spf-output"></div>
-            </section>
-            <section class="section" id="section-dkim">
-                <h2 class="section-heading">
-                    <span>DKIM Signatures</span>
-                    <span class="header-controls"><button type="button" class="toggle-section-btn" aria-controls="dkim-output" aria-expanded="true" title="Collapse section"></button></span>
-                </h2>
-                <div id="dkim-output"></div>
-            </section>
-            <section class="section" id="section-arc">
-                <h2 class="section-heading">
-                    <span>ARC Chain</span>
-                    <span class="header-controls"><button type="button" class="toggle-section-btn" aria-controls="arc-output" aria-expanded="true" title="Collapse section"></button></span>
-                </h2>
-                <div id="arc-output"></div>
-            </section>
-            <section class="section" id="section-domain">
-                <h2 class="section-heading">
-                    <span>Sender Domain</span>
-                    <span class="header-controls"><button type="button" class="toggle-section-btn" aria-controls="domain-output" aria-expanded="true" title="Collapse section"></button></span>
-                </h2>
-                <div id="domain-output"></div>
-            </section>
-            <section class="section" id="section-headers">
-                <h2 class="section-heading">
-                    <span>Headers</span>
-                    <span class="header-controls"><button type="button" class="toggle-section-btn" aria-controls="headers-panel" aria-expanded="true" title="Collapse section"></button></span>
-                </h2>
-                <div id="headers-panel">
-                    <div class="headers-toolbar">
-                        <div class="relay-tabs headers-views" role="group" aria-label="Arrange headers">
-                            <button type="button" class="relay-tab" data-view="order" aria-pressed="true" title="As they appear in the message, newest first">In order</button>
-                            <button type="button" class="relay-tab" data-view="purpose" aria-pressed="false" title="Grouped by what they're for">By purpose</button>
-                        </div>
-                        <button type="button" id="headers-signed-toggle" class="btn btn-secondary signed-filter-btn" aria-pressed="false" title="Show only signed headers"></button>
-                        <input type="search" id="headers-search" class="headers-search" placeholder="Filter by name or value" aria-label="Filter headers by name or value" autocomplete="off">
-                        <button type="button" id="headers-raw-toggle" class="btn btn-secondary headers-raw-btn" aria-pressed="false" title="Show the header block exactly as received">Raw</button>
-                        <span id="headers-count" class="headers-count" aria-live="polite"></span>
-                    </div>
-                    <div id="headers-output"></div>
+            <section class="start-block start-sources">
+                <h2>Where to find the source</h2>
+                <div class="source-steps">
+                    <div><h3>Gmail</h3><p>More, then Show original, then Copy to clipboard. Paste it here.</p></div>
+                    <div><h3>Outlook</h3><p>More actions, then Save as. Choose that file here.</p></div>
+                    <div><h3>Apple Mail</h3><p>View, then Message, then Raw Source. Copy it and paste it here.</p></div>
                 </div>
             </section>
+        </div>
+
+        <div id="results" class="hidden">
+            <div class="results-bar">
+                <span class="loaded-icon" aria-hidden="true"></span>
+                <span class="loaded-text"><span class="loaded-name"></span> <span class="loaded-meta"></span></span>
+                <button type="button" id="copy-report" class="btn btn-secondary report-btn" title="Copy a plain-text report of these results" aria-label="Copy report"></button>
+                <button type="button" id="check-another" class="btn btn-primary">Check another</button>
+            </div>
+            <section class="section" id="section-summary" aria-label="Summary">
+                <div id="summary-glance" class="verdict"></div>
+                <div id="summary-output"></div>
+            </section>
+            <div id="group-flagged" class="section-group hidden">
+                <h2>Worth a look</h2>
+                <div class="section-list"></div>
+            </div>
+            <div id="group-rest" class="section-group">
+                <h2>Details</h2>
+                <div class="section-list">
+                    <section class="section" id="section-content">
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="content-output" aria-expanded="false"></button></h3>
+                        <div id="content-output" class="section-body hidden"></div>
+                    </section>
+                    <section class="section" id="section-dmarc">
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="dmarc-output" aria-expanded="false"></button></h3>
+                        <div id="dmarc-output" class="section-body hidden"></div>
+                    </section>
+                    <section class="section" id="section-spf">
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="spf-output" aria-expanded="false"></button></h3>
+                        <div id="spf-output" class="section-body hidden"></div>
+                    </section>
+                    <section class="section" id="section-dkim">
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="dkim-output" aria-expanded="false"></button></h3>
+                        <div id="dkim-output" class="section-body hidden"></div>
+                    </section>
+                    <section class="section" id="section-relay">
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="relay-output" aria-expanded="false"></button></h3>
+                        <div id="relay-output" class="section-body hidden"></div>
+                    </section>
+                    <section class="section" id="section-arc">
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="arc-output" aria-expanded="false"></button></h3>
+                        <div id="arc-output" class="section-body hidden"></div>
+                    </section>
+                    <section class="section" id="section-domain">
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="domain-output" aria-expanded="false"></button></h3>
+                        <div id="domain-output" class="section-body hidden"></div>
+                    </section>
+                    <section class="section" id="section-headers">
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="headers-panel" aria-expanded="false"></button></h3>
+                        <div id="headers-panel" class="section-body hidden">
+                            <div class="headers-toolbar">
+                                <div class="relay-tabs headers-views" role="group" aria-label="Arrange headers">
+                                    <button type="button" class="relay-tab" data-view="order" aria-pressed="true" title="As they appear in the message, newest first">In order</button>
+                                    <button type="button" class="relay-tab" data-view="purpose" aria-pressed="false" title="Grouped by what they're for">By purpose</button>
+                                </div>
+                                <button type="button" id="headers-signed-toggle" class="btn btn-secondary signed-filter-btn" aria-pressed="false" title="Show only signed headers"></button>
+                                <input type="search" id="headers-search" class="headers-search" placeholder="Filter by name or value" aria-label="Filter headers by name or value" autocomplete="off">
+                                <button type="button" id="headers-raw-toggle" class="btn btn-secondary headers-raw-btn" aria-pressed="false" title="Show the header block exactly as received">Raw</button>
+                                <span id="headers-count" class="headers-count" aria-live="polite"></span>
+                            </div>
+                            <div id="headers-output"></div>
+                        </div>
+                    </section>
+                </div>
+            </div>
         </div>
     </main>
     <div id="copy-status" class="copy-toast" role="status" aria-live="polite"></div>
@@ -138,6 +159,7 @@
 <script src="v2_dkim_validator.js"></script>
 <script src="v2_spf_validator.js"></script>
 <script src="v2_dmarc_validator.js"></script>
+<script src="v2_examples.js"></script>
 <script src="v2_render.js"></script>
 <script src="v2_hacker.js"></script>
 </body>

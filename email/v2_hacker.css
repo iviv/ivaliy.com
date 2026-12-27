@@ -50,6 +50,13 @@ html.hacker-mode body {
     --dropzone-bg: #041009;
     --dropzone-hover: #072014;
     --on-accent: #01140a;
+    --muted: color-mix(in srgb, var(--text-color) 72%, var(--container-bg));
+    --faint: color-mix(in srgb, var(--text-color) 62%, var(--container-bg));
+    --link: var(--link-color);
+    --accent-text: var(--accent-color);
+    --ok-text: var(--success-color);
+    --bad-text: color-mix(in srgb, var(--fail-color) 78%, var(--heading-color));
+    --warn-text: var(--pending-color);
 
     --font-sans: var(--font-mono);
     --radius-xs: 2px;
@@ -106,7 +113,7 @@ html.hacker-mode body::after {
 }
 
 /* --- Type --- */
-html.hacker-mode :is(h1, .section-heading, .subject-text) {
+html.hacker-mode :is(h1, .section-name, .verdict h2, .subject-text) {
     text-shadow: 0 0 10px rgb(0 255 136 / 0.35);
 }
 
@@ -190,8 +197,9 @@ html.hacker-mode .btn-secondary:hover {
 }
 
 /* --- Sections: HUD corner brackets and a glow that follows the pointer ---
-   Two plain selectors, not :is(), so #drop-zone's weight doesn't lift .section above its :hover rule. */
-html.hacker-mode .section,
+   Two plain selectors, not :is(), so #drop-zone's weight doesn't lift the others above their :hover rule. */
+html.hacker-mode #section-summary,
+html.hacker-mode .section-list,
 html.hacker-mode #drop-zone {
     --hud: rgb(0 255 136 / 0.85);
     --hud-len: 14px;
@@ -209,28 +217,32 @@ html.hacker-mode #drop-zone {
     background-origin: border-box;
 }
 
-html.hacker-mode .section {
-    counter-increment: hacker-section;
+html.hacker-mode .section-list > .section { counter-increment: hacker-section; }
+
+html.hacker-mode :is(#section-summary, .section-list, .section-list > .section) {
     border-color: rgb(0 255 136 / 0.2);
 }
 
 @media (hover: hover) {
-    html.hacker-mode .section:hover {
+    html.hacker-mode :is(#section-summary, .section-list):hover {
         --hud-len: 22px;
         border-color: rgb(0 255 136 / 0.45);
     }
 }
 
-html.hacker-mode .section-heading {
-    font-size: 0.95rem;
-    letter-spacing: 0.12em;
+html.hacker-mode .section-name {
+    font-size: 0.88rem;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
-    border-bottom-color: rgb(0 255 136 / 0.16);
 }
 
-/* 0x01 SUMMARY, 0x02 MESSAGE CONTENT, … */
-html.hacker-mode .section-heading > span:first-child::before {
-    content: '0x' counter(hacker-section, hacker-hex);
+@media (min-width: 641px) {
+    html.hacker-mode .section-text { grid-template-columns: 220px minmax(0, 1fr); }
+}
+
+/* 0x01 MESSAGE CONTENT, 0x02 DMARC, … */
+html.hacker-mode .section-name::before {
+    content: '0x' counter(hacker-section, hacker-hex) ' ';
     font-weight: 400;
     letter-spacing: 0;
     text-transform: none;
@@ -238,25 +250,12 @@ html.hacker-mode .section-heading > span:first-child::before {
     text-shadow: none;
 }
 
-/* The accent bar under each heading sweeps across now and then. */
-html.hacker-mode .section-heading::after {
-    width: 64px;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, var(--accent-color), transparent);
-    box-shadow: 0 0 8px var(--accent-color);
-    animation: hacker-sweep 6s ease-in-out infinite;
-}
-
-html.hacker-mode .section:nth-of-type(2n) .section-heading::after { animation-delay: -1.5s; }
-html.hacker-mode .section:nth-of-type(3n) .section-heading::after { animation-delay: -3s; }
-html.hacker-mode .section:nth-of-type(5n) .section-heading::after { animation-delay: -4.2s; }
-
 /* --- The aura: Summary's border spins in the colour of the overall status --- */
 html.hacker-mode #section-summary { --aura: var(--link-color); }
-html.hacker-mode #section-summary:has(.glance.is-pass) { --aura: var(--success-color); }
-html.hacker-mode #section-summary:has(.glance.is-warn) { --aura: var(--pending-color); }
-html.hacker-mode #section-summary:has(.glance.is-fail) { --aura: var(--fail-color); }
-html.hacker-mode #section-summary:has(.glance.is-neutral) { --aura: #6f9d84; }
+html.hacker-mode #section-summary:has(.verdict.is-pass) { --aura: var(--success-color); }
+html.hacker-mode #section-summary:has(.verdict.is-warn) { --aura: var(--pending-color); }
+html.hacker-mode #section-summary:has(.verdict.is-fail) { --aura: var(--fail-color); }
+html.hacker-mode #section-summary:has(.verdict.is-neutral) { --aura: #6f9d84; }
 
 html.hacker-mode #section-summary {
     --hud: var(--aura);
@@ -292,8 +291,7 @@ html.hacker-mode .glance-icon {
     filter: drop-shadow(0 0 6px currentColor);
 }
 
-html.hacker-mode .glance.is-fail .glance-icon,
-html.hacker-mode .jump-glance.is-fail .glance-icon {
+html.hacker-mode .verdict.is-fail .glance-icon {
     animation: hacker-alarm-flicker 1.4s steps(1) infinite;
 }
 
@@ -320,41 +318,13 @@ html.hacker-mode .status-pending {
     box-shadow: 0 0 10px -4px var(--pending-color);
 }
 
-html.hacker-mode :is(.jump-dot, .network-dot) {
+html.hacker-mode :is(.section-dot, .network-dot) {
     box-shadow: 0 0 8px currentColor, 0 0 0 2px rgb(0 0 0 / 0.4);
 }
 
 html.hacker-mode .status-icon:is(.pass, .fail, .warn, .alert) {
     filter: drop-shadow(0 0 3px currentColor);
 }
-
-/* --- Jump bar --- */
-html.hacker-mode .jump-bar {
-    background: rgb(2 8 5 / 0.82);
-}
-
-html.hacker-mode .jump-bar.is-stuck {
-    border-bottom-color: rgb(0 255 136 / 0.35);
-    box-shadow: 0 6px 18px -10px rgb(0 255 136 / 0.45);
-}
-
-html.hacker-mode .jump-link {
-    border-radius: 2px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    font-size: 0.74rem;
-}
-
-html.hacker-mode .jump-link[aria-current] {
-    color: var(--accent-color);
-    border-color: var(--accent-color);
-    background: rgb(0 255 136 / 0.08);
-    box-shadow: var(--glow-sm);
-    text-shadow: 0 0 6px rgb(0 255 136 / 0.6);
-}
-
-html.hacker-mode .jump-link[aria-current]::before { content: '['; }
-html.hacker-mode .jump-link[aria-current]::after { content: ']'; }
 
 /* --- Drop zone and paste box --- */
 html.hacker-mode #drop-zone {
@@ -512,14 +482,11 @@ html.hacker-mode .copy-toast {
 .hacker-boot .cursor { animation: hacker-blink 1s steps(1) infinite; }
 
 /* Sections flicker on like an old monitor right after the boot screen. */
-html.hacker-mode.hacker-powerup :is(.section, #drop-zone, .page-header) {
+html.hacker-mode.hacker-powerup :is(#section-summary, .section-list, #drop-zone, .page-header) {
     animation: hacker-power-on 0.6s steps(6) both;
 }
 
-html.hacker-mode.hacker-powerup .section:nth-of-type(2) { animation-delay: 0.05s; }
-html.hacker-mode.hacker-powerup .section:nth-of-type(3) { animation-delay: 0.1s; }
-html.hacker-mode.hacker-powerup .section:nth-of-type(4) { animation-delay: 0.15s; }
-html.hacker-mode.hacker-powerup .section:nth-of-type(n+5) { animation-delay: 0.2s; }
+html.hacker-mode.hacker-powerup .section-list { animation-delay: 0.1s; }
 
 /* --- Keyframes --- */
 @keyframes hacker-blink {
@@ -545,13 +512,6 @@ html.hacker-mode.hacker-powerup .section:nth-of-type(n+5) { animation-delay: 0.2
 @keyframes hacker-breathe {
     0%, 100% { box-shadow: 0 0 6px rgb(0 255 136 / 0.25); }
     50% { box-shadow: 0 0 18px rgb(0 255 136 / 0.65), 0 0 2px rgb(0 255 136 / 0.9); }
-}
-
-@keyframes hacker-sweep {
-    0% { left: 0; opacity: 0; }
-    10% { opacity: 1; }
-    55% { left: calc(100% - 64px); opacity: 1; }
-    65%, 100% { left: calc(100% - 64px); opacity: 0; }
 }
 
 @keyframes hacker-alarm {

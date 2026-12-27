@@ -42,15 +42,18 @@ function verdictLabel(result) {
 
 // --- Network: every request the page makes goes through fetch, so this one place logs them and offline mode blocks them ---
 const offlineMessage = 'offline mode is on';
-const network = { offline: false, requests: [] };
+// example: the id of the example email being shown. Its lookups get made-up answers, so nothing leaves the browser.
+// Examples therefore work in offline mode too, so offline is false while one is shown.
+const network = { switchedOff: false, requests: [], example: null, get offline() { return this.switchedOff && !this.example; } };
 try {
-    network.offline = localStorage.getItem('emailParserOffline') === '1';
+    network.switchedOff = localStorage.getItem('emailParserOffline') === '1';
 } catch {
     // Without storage the setting lasts until the page is closed.
 }
 const nativeFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
     if (network.offline) return Promise.reject(new Error(offlineMessage));
+    if (network.example) return Promise.resolve(EmailExamples.respond(network.example, new URL(input instanceof Request ? input.url : String(input), location.href)));
     try {
         logRequest(new URL(input instanceof Request ? input.url : String(input), location.href));
     } catch {
@@ -118,7 +121,7 @@ function buildNetworkPanel() {
         <button type="button" class="btn btn-secondary network-recheck" title="Run every lookup again for this email">Recheck</button>
     </div>`;
     offlineSwitch = networkPanel.querySelector('.switch');
-    offlineSwitch.addEventListener('click', () => setOffline(!network.offline));
+    offlineSwitch.addEventListener('click', () => setOffline(!network.switchedOff));
     networkPanel.querySelector('.network-recheck').addEventListener('click', () => recheck());
     updateNetworkControls();
 }
@@ -135,7 +138,7 @@ function scheduleNetworkUpdate() {
 
 function updateNetworkControls() {
     if (!offlineSwitch) return;
-    const offline = network.offline;
+    const offline = network.switchedOff;
     networkMenuButton.classList.toggle('is-offline', offline);
     networkMenuButton.querySelector('.network-label').textContent = offline ? 'Offline' : 'Online';
     networkMenuButton.title = offline ? 'Offline mode: no lookups are made' : 'Network: see what this page looks up';
@@ -152,15 +155,13 @@ function updateNetworkControls() {
     networkPanel.querySelector('.network-log-count').textContent = offline ? 'none, offline' : String(total);
     networkPanel.querySelector('.network-log').innerHTML = network.requests.map(request =>
         `<li><span class="network-log-dest">${escapeHtml(networkDestinations.find(dest => dest.id === request.dest)?.name.split(',')[0] || 'Other')}</span>${escapeHtml(request.label)}</li>`).join('')
-        || `<li class="network-log-empty">${offline ? 'Nothing is sent while offline mode is on.' : currentEmail ? 'No requests yet.' : 'Load an email to see its lookups.'}</li>`;
+        || `<li class="network-log-empty">${offline ? 'Nothing is sent while offline mode is on.' : network.example ? 'This example uses made-up answers, so nothing is looked up.' : currentEmail ? 'No requests yet.' : 'Load an email to see its lookups.'}</li>`;
     const recheck = networkPanel.querySelector('.network-recheck');
     recheck.disabled = !lastInput || offline;
-    const offlineChip = document.querySelector('.jump-offline');
-    if (offlineChip) offlineChip.hidden = !offline;
 }
 
 function setOffline(offline) {
-    network.offline = offline;
+    network.switchedOff = offline;
     try {
         localStorage.setItem('emailParserOffline', offline ? '1' : '0');
     } catch {
@@ -202,58 +203,57 @@ function recheck() {
     const top = scrollY;
     const { input, source } = lastInput;
     IpAddress.clearCache();
-    processRawEmail(input, startRun(), source);
+    processRawEmail(input, startRun({ keepSections: true }), source);
     scrollTo({ top, behavior: 'instant' });
 }
 
 // Define all themes
 const allThemes = [
-    { id: 'theme-auto', title: 'Match system (Ayu Light / Ayu Mirage)', type: 'system' },
-
-    // Light Themes
+    // Light Themes. The first of each kind is the default; the menu shows the first few and folds the rest.
+    { id: 'theme-light-ayu', title: 'Ayu Light', type: 'light' },
     { id: 'theme-light-nord', title: 'Nord Light', type: 'light' },
     { id: 'theme-light-github', title: 'GitHub Light', type: 'light' },
+    { id: 'theme-light-catppuccin-latte', title: 'Catppuccin Latte', type: 'light' },
     { id: 'theme-light-github-default', title: 'GitHub Light Default', type: 'light' },
     { id: 'theme-light-atom-one', title: 'Atom One Light', type: 'light' },
     { id: 'theme-light-quiet', title: 'Quiet Light', type: 'light' },
-    { id: 'theme-light-ayu', title: 'Ayu Light', type: 'light' },
     { id: 'theme-light-bluloco', title: 'Bluloco Light', type: 'light' },
-    { id: 'theme-light-catppuccin-latte', title: 'Catppuccin Latte', type: 'light' },
     { id: 'theme-light-horizon', title: 'Horizon Light', type: 'light' },
     { id: 'theme-light-soft-era', title: 'Soft Era', type: 'light' },
     { id: 'theme-light-gentle-sepia', title: 'Gentle Sepia', type: 'light' },
     
     // Dark Themes
+    { id: 'theme-dark-tokyo-night', title: 'Tokyo Night', type: 'dark' },
     { id: 'theme-dark-ayu-mirage', title: 'Ayu Mirage', type: 'dark' },
-    { id: 'theme-dark-solarized', title: 'Solarized Dark', type: 'dark' },
-    { id: 'theme-dark-dracula', title: 'Dracula', type: 'dark' },
-    { id: 'theme-dark-monokai', title: 'Monokai', type: 'dark' },
-    { id: 'theme-dark-gruvbox', title: 'Gruvbox Dark', type: 'dark' },
     { id: 'theme-dark-catppuccin', title: 'Catppuccin Macchiato', type: 'dark' },
+    { id: 'theme-dark-gruvbox', title: 'Gruvbox Dark', type: 'dark' },
+    { id: 'theme-dark-dracula', title: 'Dracula', type: 'dark' },
+    { id: 'theme-dark-solarized', title: 'Solarized Dark', type: 'dark' },
+    { id: 'theme-dark-monokai', title: 'Monokai', type: 'dark' },
     { id: 'theme-dark-kiwi', title: 'Minimal Kiwi', type: 'dark' },
     { id: 'theme-dark-onedark', title: 'One Dark Pro', type: 'dark' }
 ];
 
 const themeMenuButton = document.getElementById('theme-menu-btn');
 const themeSwatch = themeMenuButton.querySelector('.theme-swatch');
-themeSelector.replaceChildren();
-for (const [type, label] of [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]) {
-    const heading = document.createElement('div');
-    heading.className = 'theme-panel-label';
-    heading.textContent = label;
-    const group = document.createElement('div');
-    group.className = 'theme-group';
-    for (const theme of allThemes.filter(theme => theme.type === type)) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'theme-btn';
-        button.dataset.theme = theme.id;
-        button.title = theme.title;
-        button.setAttribute('aria-label', theme.title);
-        group.appendChild(button);
-    }
-    themeSelector.append(heading, group);
-}
+const themeModes = [['dark', 'Dark'], ['system', 'System'], ['light', 'Light']];
+const themeKinds = { dark: { label: 'When dark', shown: 5 }, light: { label: 'When light', shown: 4 } };
+const themeCheckIcon = '<svg class="theme-check" width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+const themeButton = theme => `<button type="button" class="theme-btn" data-theme="${theme.id}" aria-pressed="false">
+    <span class="theme-swatch" data-theme="${theme.id}" aria-hidden="true"></span><span class="theme-name">${theme.title}</span>${themeCheckIcon}</button>`;
+themeSelector.innerHTML = `
+    <div class="theme-modes" role="group" aria-label="Light or dark">${themeModes.map(([mode, label]) =>
+        `<button type="button" class="theme-mode" data-mode="${mode}" aria-pressed="false">${label}</button>`).join('')}</div>
+    ${Object.entries(themeKinds).map(([type, { label, shown }]) => {
+        const themes = allThemes.filter(theme => theme.type === type);
+        return `<div class="theme-list" role="group" aria-label="${label}">
+            <div class="theme-panel-label">${label}</div>
+            ${themes.slice(0, shown).map(themeButton).join('')}
+            <div id="more-${type}-themes" class="theme-more hidden">${themes.slice(shown).map(themeButton).join('')}</div>
+            <button type="button" class="link-toggle theme-more-btn" aria-controls="more-${type}-themes" aria-expanded="false"
+                data-closed="${themes.length - shown} more ${type} themes" data-open="Fewer ${type} themes">${themes.length - shown} more ${type} themes</button>
+        </div>`;
+    }).join('')}`;
 
 function closeThemeMenu(returnFocus) {
     if (themeSelector.classList.contains('hidden')) return;
@@ -268,15 +268,6 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape') closeThemeMenu(true);
 });
 
-// Inject Paste Area into Drop Zone
-const pasteContainer = document.createElement('div');
-pasteContainer.className = 'paste-container';
-pasteContainer.innerHTML = `
-    <div class="divider"><span>or</span></div>
-    <textarea id="paste-input" class="paste-area" aria-label="Raw email content" placeholder="Paste the raw email source here. It's analyzed as you type…"></textarea>
-`;
-dropZone.appendChild(pasteContainer);
-
 const pasteInput = document.getElementById('paste-input');
 let pasteTimeout;
 let latestRun = 0;
@@ -290,50 +281,58 @@ pasteInput.addEventListener('input', () => {
 
 const iconAttrs = 'aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
 const copiedIcon = `<svg width="16" height="16" ${iconAttrs}><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
+const reportIcon = `<svg width="18" height="18" ${iconAttrs}><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>`;
 const fileIcon = `<svg width="20" height="20" ${iconAttrs}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`;
 // Phones and tablets have no paste shortcut and nothing to drag a file from.
 const touchOnly = matchMedia('(hover: none) and (pointer: coarse)').matches;
-const pasteKey = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘V' : 'Ctrl+V';
 
-// Once an email is loaded the drop zone shrinks to one line, so results start near the top.
-const loadedBar = document.createElement('div');
-loadedBar.className = 'loaded-info';
-loadedBar.innerHTML = `
-    <span class="loaded-icon" aria-hidden="true">${fileIcon}</span>
-    <span class="loaded-text"><span class="loaded-name"></span><span class="loaded-meta"></span></span>
-    <span class="loaded-actions">
-        <button type="button" class="btn btn-secondary loaded-paste">Paste text</button>
-        <button type="button" class="btn btn-primary loaded-choose">Choose file</button>
-    </span>`;
-dropZone.appendChild(loadedBar);
-document.querySelector('.drop-hint').textContent = touchOnly ? '' : `or press ${pasteKey} anywhere on the page to paste one`;
-if (touchOnly) document.querySelector('.drop-title').textContent = 'Check an email';
+// The start screen gives way to the results once an email is loaded.
+const startExtras = document.getElementById('start-extras');
+const resultsBar = document.querySelector('.results-bar');
+resultsBar.querySelector('.loaded-icon').innerHTML = fileIcon;
+document.getElementById('copy-report').innerHTML = `${reportIcon}<span>Copy report</span>`;
+document.querySelector('.drop-title').textContent = touchOnly ? 'Choose or paste an email' : 'Drop an email file, or paste its source';
+if (touchOnly) document.querySelector('.drop-hint').textContent = 'Headers alone are fine too.';
 
 function formatBytes(bytes) {
     return bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 }
 
-function showLoaded(source) {
-    loadedBar.querySelector('.loaded-name').textContent = source.name;
-    loadedBar.querySelector('.loaded-meta').textContent = `${formatBytes(source.size)}${touchOnly ? '' : ` · drop or paste (${pasteKey}) another email anywhere`}`;
-    dropZone.classList.add('is-compact');
+// Text typed or pasted into the box keeps the box on screen, so it can still be edited.
+function showLoaded(source, input) {
+    dropZone.classList.toggle('hidden', Boolean(source));
+    startExtras.classList.add('hidden');
+    const size = source?.size ?? new Blob([input]).size;
+    resultsBar.querySelector('.loaded-name').textContent = source?.name ?? 'Pasted text';
+    resultsBar.querySelector('.loaded-meta').textContent = network.example ? 'with made-up DNS answers' : formatBytes(size);
 }
 
-function expandDropZone(focusPaste) {
-    dropZone.classList.remove('is-compact');
-    if (focusPaste) {
-        pasteInput.value = '';
-        pasteInput.focus();
-    }
+function showStart() {
+    dropZone.classList.remove('hidden');
+    startExtras.classList.remove('hidden');
 }
 
-loadedBar.querySelector('.loaded-paste').addEventListener('click', event => {
-    event.stopPropagation();
-    expandDropZone(true);
+document.getElementById('check-another').addEventListener('click', () => {
+    startRun();
+    lastInput = null;
+    pasteInput.value = '';
+    showStart();
+    scrollTo({ top: 0, behavior: 'instant' });
+    dropZone.querySelector('.file-picker').focus({ preventScroll: true });
 });
-loadedBar.querySelector('.loaded-choose').addEventListener('click', event => {
-    event.stopPropagation();
-    fileInput.click();
+
+const examples = [
+    { id: 'verified', icon: 'pass', title: 'Verified sender', text: 'A shop\'s shipping notice' },
+    { id: 'spoofed', icon: 'fail', title: 'Spoofed sender', text: 'A fake payment demand' },
+    { id: 'forwarded', icon: 'alert', title: 'Forwarded mail', text: 'Changed by a mailing list' }
+];
+document.getElementById('examples').addEventListener('click', event => {
+    const id = event.target.closest('[data-example]')?.dataset.example;
+    if (!id) return;
+    const { name, eml } = EmailExamples.messages[id];
+    processRawEmail(eml, startRun(), { name, size: eml.length, example: id });
+    scrollTo({ top: 0, behavior: 'instant' });
+    document.getElementById('check-another').focus({ preventScroll: true });
 });
 
 // Files can be dropped anywhere on the page, not only on the drop zone.
@@ -341,14 +340,18 @@ document.addEventListener('dragover', event => {
     if (![...(event.dataTransfer?.types || [])].includes('Files')) return;
     event.preventDefault();
     dropZone.classList.add('hover');
+    resultsBar.classList.add('hover');
 });
 document.addEventListener('dragleave', event => {
-    if (!event.relatedTarget) dropZone.classList.remove('hover');
+    if (event.relatedTarget) return;
+    dropZone.classList.remove('hover');
+    resultsBar.classList.remove('hover');
 });
 document.addEventListener('drop', event => {
     if (event.defaultPrevented || !event.dataTransfer?.files.length) return;
     event.preventDefault();
     dropZone.classList.remove('hover');
+    resultsBar.classList.remove('hover');
     processFile(event.dataTransfer.files[0]);
 });
 
@@ -399,7 +402,6 @@ function plusMinusIcon(circled = false) {
     </svg>`;
 }
 
-const sectionDisclosureIcon = plusMinusIcon(true);
 const detailDisclosureIcon = plusMinusIcon();
 
 // Label and value rows inside a foldable panel, split by hairlines; each value copies on click.
@@ -446,6 +448,10 @@ const signatureBadges = {
 
 let currentEmail = null;
 
+document.getElementById('examples').innerHTML = examples.map(example => `
+    <button type="button" class="example" data-example="${example.id}">${statusIcon(example.icon, 18)}
+        <span><b>${example.title}</b><span>${example.text}</span></span></button>`).join('');
+
 dropZone.addEventListener('dragover', (e) => {
     e.preventDefault();
     dropZone.classList.add('hover');
@@ -465,7 +471,7 @@ dropZone.addEventListener('drop', (e) => {
 });
 
 dropZone.addEventListener('click', (event) => {
-    if (!event.target.closest('.paste-container, .loaded-actions')) fileInput.click();
+    if (!event.target.closest('.paste-container, .drop-privacy')) fileInput.click();
 });
 
 fileInput.addEventListener('change', (e) => {
@@ -495,41 +501,63 @@ headersSignedToggle.addEventListener('click', () => {
     displayHeaders();
 });
 
-// Load saved theme
-let savedTheme;
+// --- Theme: dark, system or light, with one theme picked for each of dark and light ---
+const darkSystem = matchMedia('(prefers-color-scheme: dark)');
+const isTheme = (id, type) => allThemes.some(theme => theme.id === id && theme.type === type);
+const themeChoice = { mode: 'system', dark: allThemes.find(theme => theme.type === 'dark').id, light: allThemes.find(theme => theme.type === 'light').id };
 try {
-    savedTheme = localStorage.getItem('emailParserTheme');
+    const saved = localStorage.getItem('emailParserTheme');
+    // Before this menu, one theme was saved by its id, or 'theme-auto'.
+    const old = allThemes.find(theme => theme.id === saved);
+    const choice = old ? { mode: old.type, [old.type]: old.id } : saved?.startsWith('{') ? JSON.parse(saved) : {};
+    if (themeModes.some(([mode]) => mode === choice.mode)) themeChoice.mode = choice.mode;
+    for (const type of ['dark', 'light']) if (isTheme(choice[type], type)) themeChoice[type] = choice[type];
 } catch {
-    // The theme switcher still works when the browser blocks local storage.
+    // The theme menu still works when the browser blocks local storage.
 }
-applyTheme(allThemes.some(theme => theme.id === savedTheme) ? savedTheme : 'theme-auto');
+applyTheme();
+darkSystem.addEventListener('change', applyTheme);
 buildNetworkPanel();
-themeSelector.addEventListener('click', (event) => {
-    const button = event.target.closest('.theme-btn');
-    if (!button) return;
-    const theme = button.dataset.theme;
-    applyTheme(theme);
+themeSelector.addEventListener('click', event => {
+    const mode = event.target.closest('.theme-mode')?.dataset.mode;
+    const picked = event.target.closest('.theme-btn')?.dataset.theme;
+    if (!mode && !picked) return;
+    if (mode) themeChoice.mode = mode;
+    if (picked) {
+        const { type } = allThemes.find(theme => theme.id === picked);
+        themeChoice[type] = picked;
+        // Picking a dark theme in light mode, or the reverse, switches to it; System keeps following the computer.
+        if (themeChoice.mode !== 'system') themeChoice.mode = type;
+    }
+    applyTheme();
     try {
-        localStorage.setItem('emailParserTheme', theme);
+        localStorage.setItem('emailParserTheme', JSON.stringify(themeChoice));
     } catch {
         // Only persistence is optional.
     }
 });
 
-function applyTheme(theme) {
-    document.body.className = theme;
-    themeSwatch.dataset.theme = theme;
-    themeMenuButton.title = 'Theme: ' + allThemes.find(entry => entry.id === theme).title;
+function applyTheme() {
+    const { mode } = themeChoice;
+    const type = mode === 'system' ? (darkSystem.matches ? 'dark' : 'light') : mode;
+    const theme = allThemes.find(entry => entry.id === themeChoice[type]);
+    document.body.className = theme.id;
+    themeSwatch.dataset.theme = theme.id;
+    themeMenuButton.title = `Theme: ${theme.title}${mode === 'system' ? ', following the system' : ''}`;
+    for (const button of themeSelector.querySelectorAll('.theme-mode')) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
     for (const button of themeSelector.querySelectorAll('.theme-btn')) {
-        const active = button.dataset.theme === theme;
-        button.classList.toggle('active', active);
+        const active = Object.values(themeChoice).includes(button.dataset.theme);
         button.setAttribute('aria-pressed', String(active));
+        // A picked theme is never left inside the folded part of the list.
+        const more = active && button.closest('.theme-more.hidden');
+        if (more) {
+            const toggle = more.nextElementSibling;
+            more.classList.remove('hidden');
+            toggle.setAttribute('aria-expanded', 'true');
+            toggle.textContent = toggle.dataset.open;
+        }
     }
 }
-
-document.querySelectorAll('.toggle-section-btn').forEach(button => {
-    button.innerHTML = sectionDisclosureIcon;
-});
 
 document.addEventListener('click', (event) => {
     const button = event.target.closest('button[aria-expanded][aria-controls]');
@@ -538,8 +566,10 @@ document.addEventListener('click', (event) => {
     if (!panel) return;
     const expanded = !panel.classList.toggle('hidden');
     button.setAttribute('aria-expanded', String(expanded));
-    if (button.classList.contains('toggle-section-btn')) {
-        button.title = expanded ? 'Collapse section' : 'Expand section';
+    if (button.classList.contains('section-toggle')) {
+        sectionsTouched = true;
+    } else if (button.classList.contains('theme-more-btn')) {
+        button.textContent = expanded ? button.dataset.open : button.dataset.closed;
     } else if (button.classList.contains('link-toggle')) {
         button.textContent = expanded ? 'Hide links' : 'Show links';
     } else if (button.classList.contains('toggle-all-spf')) {
@@ -651,7 +681,8 @@ async function processFile(file) {
     }
 }
 
-function startRun() {
+// keepSections: a recheck of the same email leaves the sections as the reader has them.
+function startRun({ keepSections = false } = {}) {
     clearTimeout(pasteTimeout);
     currentEmail = null;
     bimiCache.clear();
@@ -660,7 +691,9 @@ function startRun() {
     explainViews.clear();
     if (relayState.view === 'explain') relayState.view = storedRelayView();
     network.requests = [];
+    network.example = null;
     scheduleNetworkUpdate();
+    if (!keepSections) foldSections();
     errorMsg.classList.add('hidden');
     errorMsg.textContent = '';
     resultsDiv.classList.add('hidden');
@@ -671,7 +704,7 @@ function showError(run, message, error) {
     if (run !== latestRun) return;
     errorMsg.textContent = message + ': ' + error.message;
     errorMsg.classList.remove('hidden');
-    expandDropZone(false);
+    showStart();
     console.error(error);
 }
 
@@ -684,6 +717,7 @@ async function processRawEmail(input, run, source = null) {
         if (!Object.keys(email.headers).length) throw new Error('no email headers were found. Use the full message source, starting with its headers.');
         currentEmail = email;
         lastInput = { input, source };
+        network.example = source?.example ?? null;
         const dkimParser = new DkimParser();
         email.dkim = new DkimValidator().getRawHeaderFields(email.rawHeaders)
             .filter(field => field.key === 'dkim-signature')
@@ -694,10 +728,9 @@ async function processRawEmail(input, run, source = null) {
         summaryState.reported = reportedAtDelivery(email);
         summaryState.spam = HeaderInsights.spamVerdicts(headerFieldList(email));
         Object.assign(summaryState, { bimi: null, dmarcDto: null, spfDto: null, logoImg: null, logoFailed: false,
-            contentSignals: [], domainSignals: [], domainDone: false, glance: null, links: null, attachments: [] });
-        for (const id of Object.keys(jumpState)) delete jumpState[id];
-        for (const id of ['dkim', 'spf', 'dmarc', 'arc']) jumpState['section-' + id] = { result: 'pending', note: 'checking' };
-        jumpActive = null;
+            contentSignals: [], domainSignals: [], domainDone: false, domainAge: '', glance: null, links: null, attachments: [] });
+        for (const id of Object.keys(sectionState)) delete sectionState[id];
+        for (const id of ['dkim', 'spf', 'dmarc', 'arc']) sectionState['section-' + id] = { result: 'pending', note: 'checking' };
         headersSearch.value = '';
         // Content first, so the Summary's Links and Attachments rows are there from the start.
         displayContent(email);
@@ -707,6 +740,7 @@ async function processRawEmail(input, run, source = null) {
             if (run !== latestRun || summaryState.domainDone) return;
             summaryState.domainDone = true;
             displaySummary();
+            renderSections();
         });
         displayHeaders();
         displayRelay(traceHeaders(email), getHeaderValue(email.headers, 'Date'), relayHints(email));
@@ -714,7 +748,7 @@ async function processRawEmail(input, run, source = null) {
         displaySpfLoading();
         displayDmarcLoading();
         arcOutput.innerHTML = '<p class="note">Checking the ARC chain…</p>';
-        renderJumpBar();
+        renderSections();
         const senderDomain = fromDomainOf(email);
         if (senderDomain && !network.offline) {
             bimiLookup(senderDomain).then(result => {
@@ -726,22 +760,32 @@ async function processRawEmail(input, run, source = null) {
         }
 
         resultsDiv.classList.remove('hidden');
-        if (source) showLoaded(source);
-        scheduleJumpUpdate();
+        showLoaded(source, input);
         await runVerification(email, run);
     } catch (err) {
         showError(run, 'Could not analyze the email', err);
     }
 }
 
-// --- Jump bar: section links that stay at the top while scrolling, each with its section's status ---
-const jumpBar = document.getElementById('jump-bar');
-const jumpLabels = { 'section-summary': 'Summary', 'section-relay': 'Hops', 'section-content': 'Content', 'section-dmarc': 'DMARC',
-    'section-spf': 'SPF', 'section-dkim': 'DKIM', 'section-arc': 'ARC', 'section-domain': 'Domain', 'section-headers': 'Headers' };
-const jumpState = {};
-let jumpActive = null;
+// --- Sections: each is one line with its status and finding, and opens to the details ---
+const sectionLabels = { 'section-content': 'Message content', 'section-dmarc': 'DMARC', 'section-spf': 'SPF', 'section-dkim': 'DKIM',
+    'section-relay': 'Hops', 'section-arc': 'ARC', 'section-domain': 'Sender domain', 'section-headers': 'Headers' };
+const flaggedGroup = document.getElementById('group-flagged');
+const restGroup = document.getElementById('group-rest');
+const wideScreen = matchMedia('(min-width: 641px)');
+const sectionState = {};
+// Whether the reader has opened or closed a section, and whether this email's sections have been sorted into groups.
+let sectionsTouched = false;
+let sectionsSorted = false;
 
-function jumpTone(result) {
+for (const id of Object.keys(sectionLabels)) {
+    document.querySelector(`#${id} .section-toggle`).innerHTML = `
+        <span class="section-mark"></span>
+        <span class="section-text"><span class="section-name">${sectionLabels[id]}</span><span class="section-finding"></span></span>
+        <svg class="section-chevron" width="18" height="18" ${iconAttrs}><path d="m9 6 6 6-6 6"/></svg>`;
+}
+
+function sectionTone(result) {
     if (!result) return null;
     if (result === 'pending' || result === 'pass') return result;
     if (['fail', 'softfail', 'permerror'].includes(result)) return 'fail';
@@ -749,90 +793,102 @@ function jumpTone(result) {
     return 'neutral';
 }
 
-function setJumpStatus(id, result, note = null) {
-    const next = result ? { result, note } : null;
-    if (JSON.stringify(jumpState[id] ?? null) === JSON.stringify(next)) return;
-    if (next) jumpState[id] = next;
-    else delete jumpState[id];
-    renderJumpBar();
+function setSectionStatus(id, result, note = null) {
+    if (result) sectionState[id] = { result, note };
+    else delete sectionState[id];
+    renderSections();
 }
 
-function jumpSections() {
-    return [...resultsDiv.querySelectorAll(':scope > section.section[id]')];
+function setSectionOpen(id, open) {
+    const toggle = document.querySelector(`#${id} .section-toggle`);
+    toggle.setAttribute('aria-expanded', String(open));
+    document.getElementById(toggle.getAttribute('aria-controls')).classList.toggle('hidden', !open);
 }
 
-function renderJumpBar() {
-    jumpBar.innerHTML = jumpSections().map(section => {
-        const label = jumpLabels[section.id] || section.id;
-        const state = jumpState[section.id];
-        const tone = jumpTone(state?.result);
-        const said = state ? state.note || verdictLabel(state.result).toLowerCase() : '';
-        // The Summary link carries the overall status as a small shield, so it stays in view while scrolling.
-        const glance = section.id === 'section-summary' && summaryState.glance;
-        const mark = glance ? `<span class="jump-glance is-${glance.tone}">${glanceIcon(glance.state, 15)}</span>`
-            : tone ? `<span class="jump-dot is-${tone}" aria-hidden="true"></span>` : '';
-        return `<a class="jump-link" href="#${section.id}" data-target="${section.id}"${section.id === jumpActive ? ' aria-current="location"' : ''}
-            ${said ? ` aria-label="${label}, ${escapeHtml(said)}" title="${label}: ${escapeHtml(said)}"` : ''}>${mark}${label}</a>`;
-    }).join('') + `<button type="button" class="jump-offline"${network.offline ? '' : ' hidden'} title="Offline mode is on. Open the network settings">
-        <span class="network-dot" aria-hidden="true"></span>Offline</button>`;
+function foldSections() {
+    sectionsTouched = false;
+    sectionsSorted = false;
+    for (const id of Object.keys(sectionLabels)) setSectionOpen(id, false);
 }
 
-function updateJumpActive() {
-    if (resultsDiv.classList.contains('hidden')) return;
-    const bar = jumpBar.getBoundingClientRect();
-    jumpBar.classList.toggle('is-stuck', bar.top <= 0.5 && scrollY > 0);
-    const sections = jumpSections().filter(section => section.offsetParent);
-    let active = null;
-    for (const section of sections) {
-        if (section.getBoundingClientRect().top <= bar.bottom + 24) active = section.id;
-        else break;
-    }
-    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2 && sections.length) active = sections.at(-1).id;
-    if (active === jumpActive) return;
-    jumpActive = active;
-    for (const link of jumpBar.querySelectorAll('.jump-link')) {
-        if (link.dataset.target === active) link.setAttribute('aria-current', 'location');
-        else link.removeAttribute('aria-current');
-    }
-    // On narrow screens the bar scrolls sideways; keep the current section's link in view.
-    const link = jumpBar.querySelector('[aria-current]');
-    if (link && (link.offsetLeft < jumpBar.scrollLeft || link.offsetLeft + link.offsetWidth > jumpBar.scrollLeft + jumpBar.clientWidth)) {
-        jumpBar.scrollTo({ left: link.offsetLeft - 12, behavior: 'smooth' });
+const countOf = (count, one, many = one + 's') => `${count} ${count === 1 ? one : many}`;
+
+// What a section found, in a few words.
+function sectionFinding(id) {
+    const state = sectionState[id];
+    if (state?.result === 'pending') return 'Checking…';
+    switch (id) {
+        case 'section-content': {
+            const sign = summaryState.contentSignals.find(signal => ['fail', 'warn'].includes(signal.level));
+            if (sign) return sign.short;
+            if (currentEmail.headersOnly) return 'Only headers were given';
+            const { links, attachments } = summaryState;
+            if (!links) return 'Couldn\'t be read';
+            return (!links.count ? 'No links' : links.domains === 1 ? `${countOf(links.count, 'link')} to ${links.domain}` : `${links.count} links to ${links.domains} domains`)
+                + (attachments.length ? `, ${countOf(attachments.length, 'attachment')}` : '');
+        }
+        case 'section-dmarc':
+            return state?.result === 'unavailable' && summaryState.reported?.byMethod.dmarc?.result === 'fail' ? 'Not verified now, failed at delivery' : state?.note || '';
+        case 'section-relay':
+            return relayState.finding;
+        case 'section-arc':
+            return !state ? '' : { none: 'No ARC headers', pass: 'The chain verifies', fail: 'The chain doesn\'t verify' }[state.result] || verdictLabel(state.result);
+        case 'section-domain':
+            return state?.note ? state.note[0].toUpperCase() + state.note.slice(1) : summaryState.domainAge || (network.offline ? 'Not looked up' : '');
+        case 'section-headers':
+            return state?.note || countOf(headerFieldList(currentEmail).length, 'header');
+        default:
+            return state?.note || '';
     }
 }
 
-let jumpFrame = 0;
-function scheduleJumpUpdate() {
-    if (!jumpFrame) jumpFrame = requestAnimationFrame(() => {
-        jumpFrame = 0;
-        updateJumpActive();
-    });
-}
-addEventListener('scroll', scheduleJumpUpdate, { passive: true });
-addEventListener('resize', scheduleJumpUpdate);
-
-jumpBar.addEventListener('click', event => {
-    if (event.target.closest('.jump-offline')) {
-        // Keep the page-level handler from closing the menu this opens.
-        event.stopPropagation();
-        scrollTo({ top: 0, behavior: 'instant' });
-        if (networkPanel.classList.contains('hidden')) networkMenuButton.click();
-        return;
+function renderSections() {
+    if (!currentEmail) return;
+    for (const id of Object.keys(sectionLabels)) {
+        const section = document.getElementById(id);
+        const tone = sectionTone(sectionState[id]?.result);
+        const icon = { pass: 'pass', fail: 'fail', warn: 'alert' }[tone];
+        const said = { pass: 'Passed', fail: 'Problem', warn: 'Worth a look' }[tone];
+        section.querySelector('.section-mark').innerHTML = icon ? `${statusIcon(icon)}<span class="visually-hidden">${said}: </span>`
+            : `<span class="section-dot${tone === 'pending' ? ' is-pending' : ''}"></span>`;
+        section.querySelector('.section-finding').textContent = sectionFinding(id);
     }
-    const link = event.target.closest('.jump-link');
-    if (!link) return;
-    event.preventDefault();
-    const section = document.getElementById(link.dataset.target);
+    // Sorted once every check is in, so rows don't jump between groups while results arrive.
+    const checked = summaryState.checks.dmarc && summaryState.domainDone && sectionState['section-arc']?.result !== 'pending';
+    if (checked || sectionsSorted) sortSections();
+}
+
+function sortSections() {
+    const flagged = Object.keys(sectionLabels).filter(id => ['fail', 'warn'].includes(sectionTone(sectionState[id]?.result)));
+    const rest = Object.keys(sectionLabels).filter(id => !flagged.includes(id));
+    for (const [group, ids] of [[flaggedGroup, flagged], [restGroup, rest]]) {
+        group.classList.toggle('hidden', !ids.length);
+        const list = group.querySelector('.section-list');
+        if ([...list.children].map(section => section.id).join() === ids.join()) continue;
+        // Moving a section would drop the keyboard focus inside it.
+        const focused = document.activeElement;
+        list.append(...ids.map(id => document.getElementById(id)));
+        if (focused !== document.activeElement && list.contains(focused)) focused.focus({ preventScroll: true });
+    }
+    restGroup.querySelector('h2').textContent = flagged.length ? 'Everything else' : 'Details';
+    if (!sectionsSorted && !sectionsTouched && flagged.length && wideScreen.matches) setSectionOpen(flagged[0], true);
+    sectionsSorted = true;
+}
+
+// Links to a section open it first.
+resultsDiv.addEventListener('click', event => {
+    const id = event.target.closest('a[href^="#section-"]')?.getAttribute('href').slice(1);
+    const section = id && document.getElementById(id);
     if (!section) return;
-    section.querySelector('.toggle-section-btn[aria-expanded="false"]')?.click();
-    const motion = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-    section.scrollIntoView({ behavior: motion, block: 'start' });
-    section.setAttribute('tabindex', '-1');
-    section.focus({ preventScroll: true });
+    event.preventDefault();
+    if (id in sectionLabels) setSectionOpen(id, true);
+    sectionsTouched = true;
+    section.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
+    section.querySelector('.section-toggle')?.focus({ preventScroll: true });
 });
 
 // --- Summary: the message at a glance, its verdict, and each check now vs at delivery ---
-const summaryState = { checks: {}, reported: null };
+const summaryState = { checks: {}, reported: null, contentSignals: [], attachments: [] };
 
 function firstHeader(email, name) {
     const value = getHeaderValue(email.headers, name);
@@ -962,7 +1018,7 @@ function spamSummary(spam) {
 // host: a domain inside the note, shown in monospace and shortened when it's a long generated name.
 function setSummaryCheck(check, result, note, host = null) {
     summaryState.checks[check] = { result, note, host };
-    setJumpStatus('section-' + check, result, note);
+    setSectionStatus('section-' + check, result, note);
     displaySummary();
 }
 
@@ -1031,8 +1087,8 @@ function signedButChanged(dmarc) {
     const check = (dmarc?.checks || []).find(item => item.kind === 'DKIM' && ['exact', 'relaxed'].includes(item.match) &&
         (item.auth.state === 'body-changed' || (item.auth.state === 'expired' && item.auth.signatureValid)));
     if (!check) return null;
-    return { domain: check.domain, short: check.auth.state === 'body-changed' ? 'Signed, but changed after signing' : 'Signature expired', text: check.auth.state === 'body-changed'
-        ? `${check.domain}'s signature on the headers still verifies; the body changed after signing, as often happens when Outlook or Exchange saves a message`
+    return { domain: check.domain, headline: `Signed by ${check.domain}, ${check.auth.state === 'body-changed' ? 'then changed' : 'now expired'}`, short: check.auth.state === 'body-changed' ? 'Signed, but changed after signing' : 'Signature expired', text: check.auth.state === 'body-changed'
+        ? `${check.domain}'s signature on the headers still verifies; the body changed after signing, as mailing lists do, and Outlook when it saves a message`
         : `${check.domain}'s signature still verifies but has expired` };
 }
 
@@ -1047,7 +1103,7 @@ function partlySignedPass(email, dmarc) {
     return { domain: dkim.tags.d, signed: result.bodyHash.signedBytes, total: result.bodyHash.totalBytes };
 }
 
-// --- At a glance: one overall status beside the Summary heading, from every check and warning sign ---
+// --- At a glance: one overall status at the top of the results, from every check and warning sign ---
 const glanceShield = 'M12 21.6s7.6-3.5 7.6-9.7V5.7L12 2.9 4.4 5.7v6.2c0 6.2 7.6 9.7 7.6 9.7z';
 const glanceMarks = {
     pass: '<path d="m8.6 12.1 2.3 2.3 4.5-4.6"/>',
@@ -1085,17 +1141,17 @@ function glanceChecks(email) {
             const partial = partlySignedPass(email, dmarc);
             if (partial) add('warn', `The signature from ${partial.domain} covers only the first ${partial.signed} of ${partial.total} bytes of the body, so anyone could have added the rest`,
                 'section-dkim', { row: 'from', short: 'Part of the body isn\'t signed' });
-            if (deliveredFail) add('warn', `At delivery ${server} reported that DMARC failed`, 'section-summary');
+            if (deliveredFail) add('warn', `At delivery, ${server} reported that DMARC failed`, 'section-summary');
         } else if (dmarc.result === 'fail') {
-            if (genuine) add('warn', `DMARC fails, but ${genuine.text}`, 'section-dkim', { row: 'from', short: genuine.short });
+            if (genuine) add('warn', `DMARC fails, but ${genuine.text}`, 'section-dkim', { row: 'from', short: genuine.short, headline: genuine.headline });
             else add('fail', `Nothing authenticates ${dmarc.domain}: no signature or envelope domain matches it`, 'section-dmarc', { label: 'Not authentic', row: 'from', short: 'Not authenticated' });
         } else {
             add('info', network.offline ? 'DMARC wasn\'t looked up: offline mode is on'
                 : { none: `${dmarc.domain || 'The From domain'} publishes no DMARC policy`, temperror: 'DMARC: a DNS lookup failed' }[dmarc.result]
                     || 'DMARC couldn\'t be confirmed from this message alone', 'section-dmarc');
-            if (deliveredFail) add('fail', `At delivery ${server} reported that DMARC failed`, 'section-summary', { label: 'Failed DMARC' });
+            if (deliveredFail) add('fail', `At delivery, ${server} reported that DMARC failed`, 'section-summary', { label: 'Failed DMARC' });
         }
-        if (delivered === 'pass') add('ok', `At delivery ${server} reported that DMARC passed`, 'section-summary');
+        if (delivered === 'pass') add('ok', `At delivery, ${server} reported that DMARC passed`, 'section-summary');
         else if (!delivered) add('info', 'No server that received the message recorded a DMARC result', 'section-summary');
     } else {
         add('pending', 'Checking DKIM, SPF and DMARC', 'section-dmarc');
@@ -1173,7 +1229,11 @@ function glanceStatus() {
     const rank = { fail: 0, spam: 1, warn: 2 };
     const sorted = reasons.filter(reason => reason.level in rank).sort((a, b) => rank[a.level] - rank[b.level]);
     const status = (state, tone, label) => ({ state, tone, label, reasons: sorted });
-    if (first('fail')) return status('fail', 'fail', first('fail').label || 'Not authentic');
+    // unproven: the worst sign is that nothing shows the From domain sent it.
+    if (first('fail')) {
+        const label = first('fail').label || 'Not authentic';
+        return { ...status('fail', 'fail', label), unproven: ['Not authentic', 'Failed DMARC'].includes(label) };
+    }
     if (first('spam')) {
         const flagged = reasons.filter(reason => reason.level === 'spam');
         if (flagged.some(reason => reason.malware)) return status('spam', 'fail', 'Marked as malware');
@@ -1187,25 +1247,63 @@ function glanceStatus() {
     return status('unknown', 'neutral', { none: 'No DMARC policy', temperror: 'Lookup failed' }[result] || 'Not fully checked');
 }
 
-function renderGlance(glance) {
-    const slot = document.getElementById('summary-glance');
-    const reasons = glance.reasons.map(reason => reason.text).join('\n');
-    slot.className = `glance is-${glance.tone}`;
-    slot.title = reasons || glance.label;
-    slot.innerHTML = `${glanceIcon(glance.state)}<span class="visually-hidden">Overall: </span><span class="glance-label">${escapeHtml(glance.label)}</span>`;
-    slot.hidden = false;
+// The status in words, for the banner at the top: a headline, and what stands behind it.
+function verdictText(glance, fromDomain, reported, reasons) {
+    const dmarc = summaryState.dmarcDto?.result;
+    const domain = fromDomain ? escapeHtml(fromDomain) : 'the sender\'s domain';
+    const signs = reasons.length;
+    const [first] = glance.reasons;
+    const incomplete = network.offline || summaryState.checks.dmarc?.result === 'temperror';
+    const sentence = summaryVerdict(fromDomain, reported)[1];
+    if (glance.state === 'checking') return ['Checking…', sentence];
+    if (glance.state === 'pass') {
+        return [`Verified: ${domain} sent this`, `${escapeHtml(summaryState.checks.dmarc.note.replace(/^Passed/, 'DMARC passed'))}. This confirms the sender, not that the content is safe.`];
+    }
+    if (incomplete) return [escapeHtml(glance.label), sentence];
+    if (glance.unproven) {
+        const others = reasons.filter(reason => reason.level === 'warn').length;
+        return [`Not verified as ${domain}`, `Nothing in this email proves that ${domain} sent it.${others ? ` ${others === 1 ? 'Another sign is' : `${numberWord(others)} other signs are`} worth a look.` : ''}`];
+    }
+    if (['fail', 'spam', 'warn'].includes(glance.state)) {
+        const sender = dmarc === 'pass' ? `DMARC confirms that ${domain} sent this, but ` : '';
+        const what = signs > 1 ? `${sender ? numberWord(signs).toLowerCase() : numberWord(signs)} signs are worth a look.` : sender ? 'one sign is worth a look.' : `${escapeHtml(first.text)}.`;
+        return [glance.state === 'warn' && dmarc === 'pass' ? `Sent by ${domain}, with warning signs` : escapeHtml((glance.state === 'warn' && first.headline) || glance.label), sender + what];
+    }
+    return [escapeHtml(glance.label), sentence];
 }
 
-// The reasons not already shown on a From, Sent, Links or Attachments row.
-function glanceReasonList(glance, rows) {
-    const listed = glance.reasons.filter(reason => !rows.has(reason.row));
-    if (!['fail', 'spam', 'warn'].includes(glance.state) || !listed.length) return '';
-    const icon = reason => statusIcon(reason.level === 'fail' || (reason.level === 'spam' && glance.tone === 'fail') ? 'fail' : 'alert', 15);
-    const names = { 'section-summary': '', 'section-dmarc': 'DMARC', 'section-dkim': 'DKIM', 'section-headers': 'Headers',
-        'section-content': 'Content', 'section-domain': 'Domain' };
-    return `<ul class="glance-reasons" aria-label="Why: ${escapeHtml(glance.label)}">${listed.map(reason => `
-        <li>${icon(reason)}<span>${escapeHtml(reason.text)}</span>${names[reason.section]
-            ? `<a class="glance-link" href="#${reason.section}">${names[reason.section]}</a>` : ''}</li>`).join('')}</ul>`;
+const numberWord = number => ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'][number] ?? String(number);
+
+function renderVerdict(glance, fromDomain, reported, reasons) {
+    const slot = document.getElementById('summary-glance');
+    const [headline, detail] = verdictText(glance, fromDomain, reported, reasons);
+    slot.className = `verdict is-${glance.tone}`;
+    slot.innerHTML = `${glanceIcon(glance.state, 36)}<div><h2 class="glance-label">${headline}</h2><p>${detail}</p></div>`;
+    return detail;
+}
+
+// Everything behind the status, worst first. Some checks say more here than in the list the status is decided from:
+// a failure at delivery adds what the domain asks for, and a failed SPF check is spelled out.
+function verdictReasons(glance, { replyDomain, fromDomain }) {
+    if (!['fail', 'spam', 'warn'].includes(glance.state)) return [];
+    const { spfDto: spf, dmarcDto: dmarc } = summaryState;
+    const policy = String(dmarc?.tags?.p || '').toLowerCase();
+    const asks = { reject: 'rejected', quarantine: 'treated as suspicious' }[policy];
+    const list = glance.reasons.map(reason => reason.label !== 'Failed DMARC' ? reason
+        : { ...reason, section: 'section-dmarc', text: reason.text + (asks && fromDomain ? `. ${fromDomain} asks for failing mail to be ${asks}` : '') });
+    if (glance.unproven && ['fail', 'softfail'].includes(spf?.result) && spf.senderIp) {
+        const at = list.findLastIndex(reason => reason.level === 'fail');
+        list.splice(at + 1, 0, { level: 'fail', section: 'section-spf', text: `The sending server, ${normalizeIp(spf.senderIp)}, isn't allowed to send for ${spf.domain}` });
+    }
+    if (replyDomain) list.push({ level: 'warn', section: 'section-summary', text: `Replies go to ${replyDomain}, not the From domain` });
+    return list;
+}
+
+function verdictReasonList(glance, reasons) {
+    if (!reasons.length) return '';
+    return `<ul class="glance-reasons" aria-label="Why: ${escapeHtml(glance.label)}">${reasons.map(reason => `
+        <li>${statusIcon(reason.level === 'fail' || (reason.level === 'spam' && glance.tone === 'fail') ? 'fail' : 'alert')}<span>${escapeHtml(reason.text)}.${
+            reason.section !== 'section-summary' && sectionNames[reason.section] ? ` <a class="glance-link" href="#${reason.section}">${sectionNames[reason.section]}</a>` : ''}</span></li>`).join('')}</ul>`;
 }
 
 // --- The overall status, step by step: every signal, the rule that picks the status, and the delivery record used ---
@@ -1271,7 +1369,7 @@ function summaryWalkthrough(glance) {
     const applied = ['fail', 'spam', 'checking', 'warn', 'pass'].includes(glance.state) ? glance.state : 'rest';
     const steps = [
         explainStep(1, 'Every signal', [], `
-            <p>The status beside the heading looks at these, in this order. Green marks a check that found nothing wrong, gray one
+            <p>The status at the top looks at these, in this order. Green marks a check that found nothing wrong, gray one
             that had nothing to judge, and amber or red a sign that sets the status.</p>${signalList(checks)}`),
         explainStep(2, 'The rule', [], `
             <p>The worst sign decides:</p>
@@ -1279,7 +1377,7 @@ function summaryWalkthrough(glance) {
             <p>So the status is <span class="glance is-${glance.tone}">${glanceIcon(glance.state, 16)}<span class="glance-label">${escapeHtml(glance.label)}</span></span>.</p>`),
         explainStep(3, 'Which delivery record was used', [rfcLink(8601, '5'), rfcLink(8601, '7.1'), rfcLink(5321, '4.4')], deliveryExplain(email))
     ];
-    return explainWrap('How the overall status beside the heading was decided: every signal it looked at, what each found, and the rule that picks the status.',
+    return explainWrap('How the overall status at the top was decided: every signal it looked at, what each found, and the rule that picks the status.',
         steps, [], [`${rfcLink(9989)} DMARC, the main authentication signal`, `${rfcLink(8601)} Authentication-Results, and why forged ones are a risk`,
             `${rfcLink(5321)} SMTP, whose Received headers trace the route`]);
 }
@@ -1411,8 +1509,8 @@ function factRow(label, valueHtml, flags = []) {
     return `<div class="summary-fact"><dt>${label}</dt><dd class="summary-fact-value">${valueHtml}</dd>${factFlags(flags)}</div>`;
 }
 
-// The checks now beside the results recorded at delivery, one row each, with a note where the two disagree.
-function authTable(reported) {
+// The checks now, each with the result recorded at delivery, and a note where the two disagree.
+function checkTiles(reported) {
     const server = reported.top?.service || null;
     const settled = result => !network.offline && result && !['pending', 'temperror', 'unavailable', 'offline'].includes(result);
     const past = result => result === 'pass' ? 'passed' : ['fail', 'softfail'].includes(result) ? 'failed' : `gave ${verdictLabel(result)}`;
@@ -1431,27 +1529,19 @@ function authTable(reported) {
         const thenNote = then?.note && !(now?.note || '').includes(then.note)
             ? `<span class="summary-then-note">${/\s/.test(then.note) ? escapeHtml(then.note) : hostHtml(then.note, { max: 26 })}</span>` : '';
         const thenHtml = then
-            ? `<span class="summary-then-result"><span class="${verdictClass(then.result)} summary-pill">${escapeHtml(verdictLabel(then.result))}</span>${differs
-                ? `<span class="summary-differs">${statusIcon('alert', 14)}Differs</span>` : ''}</span>${thenNote}`
-            : `<span class="summary-then-none">${reported.unconfirmed.length && !reported.top ? 'Not confirmed' : 'Not recorded'}</span>`;
+            ? `<b class="is-${sectionTone(then.result)}">${escapeHtml(verdictLabel(then.result))}</b>${thenNote && `, ${thenNote}`}${differs
+                ? ` <span class="summary-differs">${statusIcon('alert', 14)}Differs</span>` : ''}`
+            : `<span class="summary-then-none">${reported.unconfirmed.length && !reported.top ? 'not confirmed' : 'not recorded'}</span>`;
         return `
-            <tr>
-                <th scope="row"><a href="#section-${id}" title="Go to the ${label} section">${label}</a></th>
-                <td><span class="${verdictClass(result)} summary-pill">${escapeHtml(verdictLabel(result))}</span></td>
-                <td class="summary-auth-found">${checkNoteHtml(now)}</td>
-                <td class="summary-auth-then" data-label="At delivery">${thenHtml}</td>
-            </tr>`;
+            <li class="check-tile">
+                <div class="check-tile-head"><a href="#section-${id}" title="Go to the ${label} section">${label}</a>
+                    <span class="${result === 'none' && id === 'dkim' ? 'status-neutral' : verdictClass(result)} summary-pill">${escapeHtml(verdictLabel(result))}</span></div>
+                <div class="check-tile-found">${checkNoteHtml(now)}</div>
+                <div class="check-tile-then">At delivery: ${thenHtml}</div>
+            </li>`;
     }).join('');
     return `
-        <table class="summary-auth">
-            <thead><tr>
-                <th scope="col" class="summary-col-check">Check</th>
-                <th scope="col" class="summary-col-now">Now</th>
-                <th scope="col">What it found</th>
-                <th scope="col" class="summary-col-then">At delivery${server ? ` · <span class="mono">${escapeHtml(server)}</span>` : ''}</th>
-            </tr></thead>
-            <tbody>${rows}</tbody>
-        </table>
+        <ul class="check-tiles" aria-label="Authentication checks">${rows}</ul>
         ${notes.map(note => `<p class="summary-auth-note">${statusIcon('alert', 15)}<span>${note}</span></p>`).join('')}`;
 }
 
@@ -1470,23 +1560,20 @@ function displaySummary() {
     const showReplyTo = replyMailbox && replyMailbox.address.toLowerCase() !== (fromMailboxes[0]?.address || '').toLowerCase();
     const replyElsewhere = showReplyTo && fromDomain && replyMailbox.domain.toLowerCase() !== fromDomain.toLowerCase();
     const sentAt = date ? parseMailDate(date) : NaN;
-    const [tone, verdict] = summaryVerdict(fromDomain, reported);
     const glance = glanceStatus();
     summaryState.glance = glance;
-    renderGlance(glance);
-    setJumpStatus('section-summary', { pass: 'pass', fail: 'fail', warn: 'warn', checking: 'pending' }[glance.tone] || 'neutral', glance.label.toLowerCase());
+    const reasons = verdictReasons(glance, { replyDomain: replyElsewhere ? replyMailbox.domain : null, fromDomain });
+    const banner = renderVerdict(glance, fromDomain, reported, reasons);
+    // A single sign is already spelled out in the banner.
+    const listed = reasons.length === 1 && banner.includes(escapeHtml(reasons[0].text)) ? [] : reasons;
     const wasOpen = document.getElementById('summary-reported') && !document.getElementById('summary-reported').classList.contains('hidden');
 
-    // The rows shown, and the warning signs that belong on each.
+    // The values that warning signs are about are underlined.
     const links = email.headersOnly ? null : summaryState.links;
     const attachments = email.headersOnly ? [] : summaryState.attachments || [];
-    const rows = new Set(['from', 'sent', ...(links ? ['links'] : []), ...(attachments.length ? ['attachments'] : [])]);
     const flagsFor = row => glance.reasons.filter(reason => reason.row === row);
     const worst = flags => flags.length ? markTone(flags[0].level) : null;
     const fromFlags = flagsFor('from');
-    if (!fromFlags.length && summaryState.dmarcDto?.result === 'pass' && !network.offline) {
-        fromFlags.push({ level: 'ok', short: 'Authenticated by DMARC', section: 'section-dmarc' });
-    }
     const fromHtml = mailboxHtml(from, {
         domain: worst(fromFlags.filter(flag => flag.mark === 'domain')), name: worst(fromFlags.filter(flag => flag.mark === 'name'))
     });
@@ -1495,7 +1582,8 @@ function displaySummary() {
     const sentHtml = !date ? '<span class="summary-fact-more">Unknown</span>'
         : Number.isNaN(sentAt) ? `<span class="mono summary-addr${sentFlags.length ? ` summary-flagged is-${worst(sentFlags)}` : ''}">${escapeHtml(date)}</span>`
         : escapeHtml(new Date(sentAt).toLocaleString());
-    const replyFlags = !showReplyTo ? [] : replyElsewhere
+    // Said once: in the reasons at the top when there are any, else on its own row.
+    const replyFlags = !showReplyTo || (replyElsewhere && reasons.length) ? [] : replyElsewhere
         ? [{ level: 'warn', short: `Replies go to ${replyMailbox.domain}, not the From domain` }]
         : [{ level: 'note', short: 'Same domain as From' }];
     const linkFlags = flagsFor('links');
@@ -1511,34 +1599,27 @@ function displaySummary() {
     const subjectHtml = `<div class="subject-text" title="${escapeHtml(subject ? decodeMimeWords(subject) : '')}">${escapeHtml(subject ? decodeMimeWords(subject) : '(No subject)')}</div>`;
     const logoNote = logo?.show ? `Brand logo (BIMI) for <code>${escapeHtml(logo.bimi.domain)}</code> · ${summaryState.logoFailed ? 'the image couldn\'t be loaded'
         : logo.bimi.authority ? 'mark certificate published, not verified here' : 'no mark certificate, so Gmail and Apple Mail won\'t show it'}` : '';
-    // The verdict sentence is shown only when it says something the table can't: offline mode, or a failed lookup.
-    const authStatus = network.offline || summaryState.checks.dmarc?.result === 'temperror' ? `<div class="summary-verdict ${tone}">${verdict}</div>` : '';
     const resultCount = reported.top?.results.length;
     summaryOutput.innerHTML = explainHost('Summary view', `
+        ${verdictReasonList(glance, listed)}
         ${logo?.show ? `
         <div class="summary-head">
             ${summaryState.logoFailed ? '' : '<span class="summary-logo" data-logo-slot></span>'}
             <div class="summary-head-text">${subjectHtml}<p class="summary-logo-note">${logoNote}</p></div>
         </div>` : subjectHtml}
-        ${glanceReasonList(glance, rows)}
         <dl class="summary-facts">
-            ${factRow('From', fromHtml, fromFlags)}
+            ${factRow('From', fromHtml)}
             ${services.length ? factRow('Sent via', servicesHtml(services), serviceFlags(services)) : ''}
             ${factRow('To', mailboxHtml(to))}
             ${showReplyTo ? factRow('Reply-To', mailboxHtml(replyTo, { domain: replyElsewhere ? 'warn' : null }), replyFlags) : ''}
-            ${factRow('Sent', sentHtml, sentFlags)}
-            ${links ? factRow('Links', linksHtml, linkFlags) : ''}
-            ${attachments.length ? factRow('Attachments', attachmentsHtml, attachmentFlags) : ''}
+            ${factRow('Sent', sentHtml)}
+            ${links ? factRow('Links', linksHtml) : ''}
+            ${attachments.length ? factRow('Attachments', attachmentsHtml) : ''}
         </dl>
         ${email.headersOnly ? '<p class="note summary-headers-only">Only headers were provided, so checks that need the message body are skipped.</p>' : ''}
         ${logo?.failed ? `<p class="note summary-bimi-warning"><code>${escapeHtml(logo.bimi.domain)}</code> publishes a brand logo, but this message failed DMARC,
             so mail clients won't show it. Be wary of anything in it that looks branded.</p>` : ''}
-        <div class="summary-auth-head">
-            <h3 class="summary-subhead">Authentication</h3>
-            <span class="summary-auth-meta">Checked now, beside what the receiving server recorded</span>
-        </div>
-        ${authStatus}
-        ${authTable(reported)}
+        ${checkTiles(reported)}
         ${spamSummary(summaryState.spam)}
         ${reported.dto.headers.length ? `
         ${reported.top ? '' : unconfirmedNote(reported)}
@@ -1616,7 +1697,7 @@ async function buildReport() {
             lines.push('', `Sending network: ${normalizeIp(entry.ip)}${name ? ` - ${name}${owner.asn ? ' (AS' + owner.asn + ')' : ''}` : ''}`);
         }
     }
-    lines.push('', `Checked ${new Date().toLocaleString()} with Email Inspector; DNS records as published at that time.`);
+    lines.push('', `Checked ${new Date().toLocaleString()} with Email Inspector; ${network.example ? 'an example email with made-up DNS answers' : 'DNS records as published at that time'}.`);
     return lines.join('\n');
 }
 
@@ -1873,21 +1954,18 @@ function displayContent(email) {
                     ${group.links.length > 40 ? `<li class="check-note">and ${group.links.length - 40} more</li>` : ''}</ul></td>
         </tr>`).join('');
 
-    const attachmentFlags = attachments.map(part => attachmentWarning(part.filename || '')?.[0]).filter(Boolean);
     summaryState.contentSignals = contentSignals(attachments, groups, mismatches);
     // The Summary's Links row names the domain a warning is about, else the one most links go to.
     const shown = groups.find(group => ['mismatch', 'ip', 'punycode'].some(flag => group.flags.has(flag)) || (group.flags.has('hosting') && !group.isFrom)) || groups[0];
-    summaryState.links = { count: webLinks, domains: groups.length,
+    summaryState.links = { count: webLinks, domains: groups.length, domain: groups[0]?.domain ?? null,
         host: shown ? (shown.flags.has('hosting') || shown.hosts.size === 1 ? [...shown.hosts][0] : shown.domain) : null };
     summaryState.attachments = attachments.map(part => part.filename || 'Unnamed attachment');
-    if (mismatches.length || groups.some(group => group.flags.has('ip')) || attachmentFlags.includes('status-fail')) {
-        setJumpStatus('section-content', 'fail', 'has warning signs');
-    } else if (attachmentFlags.length || groups.some(group => group.flags.has('punycode') || (group.flags.has('hosting') && !group.isFrom))) {
-        setJumpStatus('section-content', 'warn', 'has items to check');
-    }
+    const levels = summaryState.contentSignals.map(signal => signal.level);
+    if (levels.includes('fail')) setSectionStatus('section-content', 'fail');
+    else if (levels.includes('warn')) setSectionStatus('section-content', 'warn');
 
     contentOutput.innerHTML = `
-        ${mismatches.length ? `<div class="error">${mismatches.length === 1 ? 'A link shows' : `${mismatches.length} links show`} one domain but go${mismatches.length === 1 ? 'es' : ''} to another. That's a common phishing trick; check before clicking.</div>` : ''}
+        ${mismatches.length ? `<div class="notice">${mismatches.length === 1 ? 'A link shows' : `${mismatches.length} links show`} one domain but go${mismatches.length === 1 ? 'es' : ''} to another. That's a common phishing trick; check before clicking.</div>` : ''}
         <dl class="facts content-facts">
             <div><dt>Body</dt><dd>${escapeHtml(formats.replace(/^./, letter => letter.toUpperCase()))}</dd><dd class="fact-note">${leaves.length} ${leaves.length === 1 ? 'part' : 'parts'}</dd></div>
             <div><dt>Links</dt><dd>${webLinks ? `${webLinks} to ${groups.length} ${groups.length === 1 ? 'domain' : 'domains'}` : 'None'}</dd>${other.length ? `<dd class="fact-note">${other.length} email or phone links</dd>` : ''}</div>
@@ -2057,7 +2135,7 @@ async function displayDomain(email, run) {
     const registered = registrableDomain(domain, { icannOnly: true }) || org;
     if (!PublicSuffix.knownTld(domain)) {
         const tld = domain.split('.').pop();
-        setJumpStatus('section-domain', 'fail', 'not a real domain');
+        setSectionStatus('section-domain', 'fail', 'not a real domain');
         domainOutput.innerHTML = explainHost('Domain view', `<table class="content-table domain-checks"><tbody>${domainRow('Domain', 'status-fail', 'Not a real domain',
             checkNote(`<code>.${escapeHtml(tld)}</code> isn't a top-level domain, so nobody can own <code>${escapeHtml(domain)}</code> and replies to it go nowhere. Nothing was looked up.`))}</tbody></table>`,
             domainWalkthrough({ domain, org, registered, tldKnown: false, questions: [] }));
@@ -2070,7 +2148,7 @@ async function displayDomain(email, run) {
         return;
     }
     domainOutput.innerHTML = `<p class="note">Checking <code>${escapeHtml(domain)}</code>…</p>`;
-    setJumpStatus('section-domain', 'pending', 'checking');
+    setSectionStatus('section-domain', 'pending', 'checking');
 
     const [mx, bimi, sts, tlsrpt, registration] = await Promise.all([
         EmailDns.lookup(domain, 'MX').catch(() => null), bimiLookup(domain),
@@ -2085,9 +2163,9 @@ async function displayDomain(email, run) {
     if (run !== latestRun) return;
 
     const rows = [];
-    setJumpStatus('section-domain', null);
+    setSectionStatus('section-domain', null);
     if (exists === false) {
-        setJumpStatus('section-domain', 'fail', 'doesn\'t exist');
+        setSectionStatus('section-domain', 'fail', 'doesn\'t exist');
         summaryState.domainSignals.push({ level: 'fail', label: 'Fake sender domain', text: `${domain} doesn't exist: DNS has no record of it`, short: 'Domain doesn\'t exist in DNS' });
         rows.push(domainRow('Exists', 'status-fail', 'No', checkNote(`DNS has no record of <code>${escapeHtml(domain)}</code>, so nobody uses it and replies to the From address go nowhere`)));
     } else {
@@ -2098,8 +2176,9 @@ async function displayDomain(email, run) {
     } else if (registration?.registered) {
         const date = new Date(registration.registered);
         const days = (Date.now() - date.getTime()) / 86400000;
+        summaryState.domainAge = `Registered ${ageText(date)}`;
         if (days < 180) {
-            setJumpStatus('section-domain', days < 30 ? 'fail' : 'warn', `registered ${ageText(date)}`);
+            setSectionStatus('section-domain', days < 30 ? 'fail' : 'warn', `registered ${ageText(date)}`);
             summaryState.domainSignals.push({ level: 'warn', text: `${registered} was registered ${ageText(date)}`, short: `Registered ${ageText(date)}` });
         } else {
             summaryState.domainSignals.push({ level: 'ok', text: `${registered} was registered ${ageText(date)}` });
@@ -2124,7 +2203,7 @@ async function displayDomain(email, run) {
     } else if (exists === false) {
         rows.push(domainRow('Receives mail', 'status-fail', 'No', ''));
     } else if (unreachable) {
-        if (jumpState['section-domain']?.result !== 'fail') setJumpStatus('section-domain', 'warn', 'can\'t receive mail');
+        if (sectionState['section-domain']?.result !== 'fail') setSectionStatus('section-domain', 'warn', 'can\'t receive mail');
         summaryState.domainSignals.push({ level: 'warn', text: `${domain} has no mail server or address in DNS, so replies can't reach it`, short: 'Can\'t receive replies' });
         rows.push(domainRow('Receives mail', 'status-fail', 'No', checkNote(`<code>${escapeHtml(domain)}</code> has no mail server and no address in DNS. It may not exist, and replies to the From address won't arrive`)));
     } else {
@@ -2499,7 +2578,7 @@ function displayHeaders() {
     const delivery = DeliveryRecords.assess(currentEmail);
     const issues = HeaderInsights.anomalies(fields, { covered, delivery });
     const unusedRecords = new Map(delivery.records.filter(record => !record.trusted && !record.suspicious).map(record => [record.index, record]));
-    setJumpStatus('section-headers', issues.length ? 'fail' : null, issues.length ? `${issues.length} warning ${issues.length === 1 ? 'sign' : 'signs'}` : null);
+    setSectionStatus('section-headers', issues.length ? 'fail' : null, issues.length ? `${issues.length} warning ${issues.length === 1 ? 'sign' : 'signs'}` : null);
     const issuesFor = index => issues.filter(issue => issue.indexes.includes(index));
     const warnings = issues.length ? `
         <div class="error headers-warnings">
@@ -2600,34 +2679,8 @@ function relayHints(email) {
 }
 
 function displayRelay(trace, dateHeader, hints = {}) {
-    // Ensure container exists
-    let container = document.getElementById('relay-output');
-    if (!container) {
-        const section = document.createElement('section');
-        section.className = 'section';
-        section.id = 'section-relay';
-        section.innerHTML = `
-            <h2 class="section-heading">
-                <span>Email Hops <span class="header-stats hidden"></span></span>
-                <span class="header-controls">
-                    <button type="button" class="toggle-section-btn" aria-controls="relay-output" aria-expanded="true" title="Collapse section">${sectionDisclosureIcon}</button>
-                </span>
-            </h2>
-            <div id="relay-output"></div>
-        `;
-        // Insert after summary section
-        const summarySection = summaryOutput.closest('.section');
-        if (summarySection) {
-            summarySection.after(section);
-        } else {
-            resultsDiv.insertBefore(section, headersOutput.closest('.section'));
-        }
-        container = document.getElementById('relay-output');
-    }
-
-    const stats = container.closest('.section').querySelector('.header-stats');
-    stats.classList.add('hidden');
-    stats.textContent = '';
+    const container = document.getElementById('relay-output');
+    relayState.finding = 'No Received headers';
     relayState.route = null;
     if (!trace.some(header => header.name === 'Received')) {
         container.innerHTML = '<p class="note">No Received headers found.</p>';
@@ -2635,6 +2688,7 @@ function displayRelay(trace, dateHeader, hints = {}) {
     }
 
     if (typeof RelayParser === 'undefined') {
+        relayState.finding = 'Couldn\'t be read';
         container.innerHTML = '<div class="error">RelayParser library not loaded.</div>';
         return;
     }
@@ -2645,6 +2699,7 @@ function displayRelay(trace, dateHeader, hints = {}) {
         dto = parser.parse(trace.map(header => header.value));
         dto.hops.forEach((hop, position) => { hop.source = trace[position].name; });
     } catch (e) {
+        relayState.finding = 'Couldn\'t be read';
         container.innerHTML = `<div class="error">Error parsing relay: ${escapeHtml(e.message)}</div>`;
         return;
     }
@@ -2654,16 +2709,14 @@ function displayRelay(trace, dateHeader, hints = {}) {
     const { steps, total } = relayState.route;
     relayState.selected = (relayState.route.groups.length > 1 ? relayState.route.groups.at(-1).steps[0] : steps.at(-1))?.index;
     const hops = steps.filter(step => step.source === 'Received').length;
-    const count = hops === 1 ? '1 hop' : hops + ' hops';
-    stats.textContent = total === null ? count : count + ' · ' + formatDuration(total, false);
-    stats.classList.toggle('hidden', !steps.length);
+    if (steps.length) relayState.finding = countOf(hops, 'hop') + (total === null ? '' : ` in ${formatDuration(total, false)}`);
     renderRelay();
 }
 
 // --- Relay views ---
 // Both views read one route model: Received headers oldest first, grouped by the
 // registrable domain of the server that wrote each one.
-const relayState = { route: null, spfIp: null, selected: null, view: storedRelayView() };
+const relayState = { finding: '', route: null, spfIp: null, selected: null, view: storedRelayView() };
 const relayViews = [
     { id: 'route', label: 'Route', icon: `<svg width="15" height="15" ${iconAttrs}><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10M11 5h9M11 12h6M11 19h9"/></svg>` },
     { id: 'map', label: 'Path map', icon: `<svg width="15" height="15" ${iconAttrs}><rect x="2" y="8" width="7" height="8" rx="1.5"/><rect x="15" y="8" width="7" height="8" rx="1.5"/><path d="M9 12h6"/></svg>` },
@@ -4295,7 +4348,7 @@ async function runVerification(email, run) {
             if (run !== latestRun) return;
             summaryState.arc = result;
             displayArc(result);
-            setJumpStatus('section-arc', offlineStatus(result.status));
+            setSectionStatus('section-arc', offlineStatus(result.status));
             displaySummary();
         });
     const spfCheck = new SpfValidator().verify(email)

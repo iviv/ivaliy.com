@@ -1,5 +1,5 @@
 // --- Hacker mode: a terminal look over any theme, toggled with the ` key ---
-// Purely visual. It reads the page's state (jumpState, summaryState, network, currentEmail, lastInput
+// Purely visual. It reads the page's state (sectionState, summaryState, network, currentEmail, lastInput
 // from v2_render.js) and never changes a check. Styles are in v2_hacker.css.
 (() => {
     const root = document.documentElement;
@@ -114,7 +114,7 @@
         scrambling.set(node, { final, frame: requestAnimationFrame(step) });
     }
 
-    function scrambleAll(selector = 'h1, .tagline, .drop-title, .section-heading > span:first-child') {
+    function scrambleAll(selector = 'h1, .tagline, .drop-title, .section-name') {
         for (const element of document.querySelectorAll(selector)) {
             for (const child of element.childNodes) {
                 if (child.nodeType === Node.TEXT_NODE) scramble(child);
@@ -145,7 +145,7 @@
     let resultsShown = !resultsDiv.classList.contains('hidden');
     new MutationObserver(() => {
         const shown = !resultsDiv.classList.contains('hidden');
-        if (shown && !resultsShown) scrambleAll('#results .section-heading > span:first-child');
+        if (shown && !resultsShown) scrambleAll('#results .section-name');
         resultsShown = shown;
     }).observe(resultsDiv, { attributes: true, attributeFilter: ['class'] });
 
@@ -161,19 +161,17 @@
         const loaded = !resultsDiv.classList.contains('hidden') && Boolean(currentEmail);
         const file = loaded ? lastInput?.source?.name ?? 'stdin' : 'no input';
         const checks = ['dkim', 'spf', 'dmarc', 'arc'].map(id => {
-            const result = loaded ? jumpState['section-' + id]?.result : null;
+            const result = loaded ? sectionState['section-' + id]?.result : null;
             const shown = !result ? '-' : result === 'pending' ? '…' : result;
-            return `<span><span class="hs-key">${id}:</span><span class="is-${jumpTone(result) ?? 'neutral'}">${escapeHtml(shown)}</span></span>`;
+            return `<span><span class="hs-key">${id}:</span><span class="is-${sectionTone(result) ?? 'neutral'}">${escapeHtml(shown)}</span></span>`;
         }).join('');
         const glance = loaded ? summaryState.glance : null;
-        const where = loaded && jumpActive ? jumpLabels[jumpActive] : '';
         const html = `<span class="hs-mode">HACKER</span>
             <span class="hs-file">${escapeHtml(file)}</span>
             ${glance ? `<span class="is-${glance.tone}">${escapeHtml(String(glance.label).toLowerCase())}</span>` : ''}
             <span class="hs-checks">${checks}</span>
             <span class="hs-spacer"></span>
-            ${where ? `<span class="hs-where">§ ${escapeHtml(where.toLowerCase())}</span>` : ''}
-            <span class="hs-net">net:${network.offline ? 'offline' : 'online'} · ${network.requests.length} req</span>
+            <span class="hs-net">net:${network.switchedOff ? 'offline' : 'online'} · ${network.requests.length} req</span>
             <span class="hs-clock">${new Date().toISOString().slice(11, 19)}Z</span>
             <span><kbd>\`</kbd> exit</span>`;
         if (html !== statusHtml) statusBar.innerHTML = statusHtml = html;
@@ -199,7 +197,7 @@
             `${ok} modules    <span class="val">${modules.join(' · ')}</span>`,
             globalThis.crypto?.subtle ? `${ok} webcrypto  <span class="val">crypto.subtle ready</span>`
                 : '<span class="off">[warn]</span> webcrypto  <span class="val">unavailable, signatures can\'t be checked</span>',
-            network.offline ? '<span class="off">[ -- ]</span> network    <span class="val">offline mode, no lookups</span>'
+            network.switchedOff ? '<span class="off">[ -- ]</span> network    <span class="val">offline mode, no lookups</span>'
                 : `${ok} network    <span class="val">dns-over-https · cloudflare-dns.com</span>`,
             `${ok} input      <span class="val">${input}</span>`,
             '',
@@ -265,7 +263,7 @@
 
     function moveSpot() {
         spotFrame = 0;
-        const target = pointer.target instanceof Element ? pointer.target.closest('.section, #drop-zone') : null;
+        const target = pointer.target instanceof Element ? pointer.target.closest('#section-summary, .section-list, #drop-zone') : null;
         if (spot !== target) clearSpot();
         if (!target || !state.on) return;
         spot = target;
