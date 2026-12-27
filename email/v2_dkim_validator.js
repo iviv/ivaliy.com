@@ -154,7 +154,7 @@
       if (!signedHeaders.every(name => fieldName.test(name))) return 'Invalid name in the DKIM signed header list';
       if (!arc && !signedHeaders.some(name => name.toLowerCase() === 'from')) return 'The From header must be signed';
       const domain = dns.normalizeName(tags.d);
-      if (!domain?.includes('.') || !dns.normalizeName(tags.s) || tags.d.endsWith('.') || tags.s.endsWith('.')) {
+      if (!domain?.includes('.') || !dns.normalizeName(tags.s, true) || tags.d.endsWith('.') || tags.s.endsWith('.')) {
         return 'Invalid DKIM selector or signing domain';
       }
       if (!arc && tags.i !== undefined) {

@@ -51,6 +51,8 @@
     }
 
     parse(rawText, wireBytes = false) {
+      // A byte order mark or blank lines before the first header (common in saved and pasted text) aren't part of the message.
+      rawText = rawText.replace(/^(?:\ufeff|\u00ef\u00bb\u00bf)/, '').replace(/^(?:[ \t]*\r?\n)+/, '');
       // Messages saved from an mbox start with a "From sender date" separator line, which isn't a header.
       rawText = rawText.replace(/^From (?![ \t]*:)[^\r\n]*\r?\n/, '');
       const match = rawText.match(/\r\n\r\n|\n\n/);
@@ -126,19 +128,22 @@
     return new EmailParser().parse(rawText);
   }
 
-  function decodeMimeWord(charset, encoding, payload) {
-    try {
-      let bytes;
-      if (encoding.toLowerCase() === 'b') {
-        bytes = Uint8Array.from(atob(payload), char => char.charCodeAt(0));
-      } else {
-        if (/=(?![\da-f]{2})/i.test(payload)) return null;
-        bytes = Uint8Array.from(payload.match(/=[\da-f]{2}|./gi), part => {
-          if (part === '_') return 0x20;
-          return part.startsWith('=') ? parseInt(part.slice(1), 16) : part.charCodeAt(0);
-        });
+  function mimeWordBytes(encoding, payload) {
+    if (encoding.toLowerCase() === 'b') {
+      try {
+        return Array.from(atob(payload), char => char.charCodeAt(0));
+      } catch {
+        return null;
       }
-      return new TextDecoder(charset.split('*')[0], { fatal: true }).decode(bytes);
+    }
+    if (/=(?![\da-f]{2})/i.test(payload)) return null;
+    return payload.match(/=[\da-f]{2}|./gi).map(part => part === '_' ? 0x20
+      : part.length === 3 ? parseInt(part.slice(1), 16) : part.charCodeAt(0));
+  }
+
+  function decodeWordBytes(charset, bytes) {
+    try {
+      return new TextDecoder(charset, { fatal: true }).decode(Uint8Array.from(bytes));
     } catch {
       // Leave unknown charsets and malformed words readable in their original form.
       return null;
@@ -149,20 +154,33 @@
     // RFC 2047 keeps encoded words out of quoted strings, but senders put them there anyway
     // ("=?utf-8?Q?...?=" <a@b>) and mail clients decode them, so a quote also ends a word.
     const pattern = /(?<![^\s"])=\?([^\s?"]+)\?([qb])\?([\x21\x23-\x3e\x40-\x7e]+)\?=(?![^\s"])/gi;
-    let text = '';
+    const pieces = [];
     let offset = 0;
-    let previousDecoded = false;
     for (const match of value.matchAll(pattern)) {
-      const [original, charset, encoding, payload] = match;
-      const decoded = decodeMimeWord(charset, encoding, payload);
+      const [original, charsetName, encoding, payload] = match;
+      const charset = charsetName.split('*')[0].toLowerCase();
+      const bytes = mimeWordBytes(encoding, payload);
+      const text = bytes && decodeWordBytes(charset, bytes);
       const between = value.slice(offset, match.index);
-      // RFC 2047 ignores the whitespace between adjacent encoded words.
-      if (!(previousDecoded && decoded !== null && /^[ \t\r\n]*$/.test(between))) text += between;
-      text += decoded ?? original;
       offset = match.index + original.length;
-      previousDecoded = decoded !== null;
+      const previous = pieces.at(-1);
+      const adjacent = Boolean(previous) && /^[ \t\r\n]*$/.test(between);
+      // Some senders split a character's bytes over two adjacent words, so words that don't decode alone may do together.
+      if (adjacent && bytes && previous.bytes && previous.charset === charset && (text === null || previous.text === null)) {
+        previous.bytes.push(...bytes);
+        previous.original += between + original;
+        previous.text = decodeWordBytes(charset, previous.bytes);
+        continue;
+      }
+      // RFC 2047 ignores the whitespace between adjacent encoded words.
+      pieces.push({ charset, bytes, text, original, between, skipBetween: adjacent });
     }
-    return text + value.slice(offset);
+    let result = '';
+    pieces.forEach((piece, index) => {
+      if (!(piece.skipBetween && piece.text !== null && pieces[index - 1].text !== null)) result += piece.between;
+      result += piece.text ?? piece.original;
+    });
+    return result + value.slice(offset);
   }
 
   function getHeader(headers, name) {
@@ -211,7 +229,9 @@
           continue;
         }
         if (char === ')') return [];
-        if (angleStart < 0 && '@:;'.includes(char)) invalidPhrase = true;
+        // Quotes are required around a name with "@" or ":" in it, but many senders leave them out
+        // (sales@example.com <sales@example.com>) and mail clients accept it.
+        if (angleStart < 0 && char === ';') invalidPhrase = true;
         if (char === '<') {
           if (angleStart >= 0 || invalidPhrase) return [];
           angleStart = part.length;
@@ -303,6 +323,39 @@
     return text;
   }
 
+  // The address a receiving server saw connecting, from a Received header's "from" clause. Servers write it in the comment
+  // after the name: "from name (rdns [203.0.113.5])". The name before it, and any HELO repeated in the comment, are the
+  // sender's own words and can be an address too ("from [198.51.100.1] (unknown [203.0.113.5])"), so they come last.
+  function connectingIp(header) {
+    const clause = String(header).replace(/\s+/g, ' ').match(/^ ?from (.*?)(?= by [^ ;(]|;|$)/i)?.[1];
+    if (!clause) return null;
+    let outside = '';
+    let comments = '';
+    let depth = 0;
+    for (const char of clause) {
+      if (char === '(') depth++;
+      if (depth) comments += char;
+      else outside += char;
+      if (char === ')' && depth) depth--;
+    }
+    comments = comments.replace(/\b(?:helo|ehlo)[= ]+[^ )]+/gi, ' ');
+    const addresses = (text, pattern) => [...text.matchAll(pattern)].map(match => match[1]).filter(value => plainIp(value));
+    const bracketed = /\[([^\]\s]+)\]/g;
+    const bare = /(?:^|[\s(@])((?:IPv6:)?[\da-f:.]+)(?=$|[\s);,])/gi;
+    return addresses(comments, bracketed)[0] || addresses(comments, bare)[0] || addresses(outside, bracketed)[0] || addresses(outside, bare)[0] || null;
+  }
+
+  // Loopback, private and link-local addresses: a step inside one network, never the server a message came from.
+  function isPublicIp(text) {
+    const ip = plainIp(text);
+    if (!ip) return false;
+    if (!ip.v6) return !/^(?:0|10|127)\.|^192\.168\.|^172\.(?:1[6-9]|2\d|3[01])\.|^169\.254\.|^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip.text);
+    const [first] = ip.words;
+    const mapped = embeddedIpv4(ip.text);
+    if (mapped?.kind === 'IPv4-mapped') return isPublicIp(mapped.ipv4);
+    return !(ip.words.slice(0, 7).every(word => word === 0) || (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80);
+  }
+
   class RelayDTO {
     constructor() {
       this.hops = [];
@@ -342,12 +395,7 @@
         hop.by = clause('by');
         hop.with = /\bwith\s+Microsoft\s+SMTP\s+Server\b/i.test(clauses) ? 'Microsoft SMTP' : clause('with');
 
-        const ipMatch = cleanHeader.match(/\[(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\]/) ||
-                        cleanHeader.match(/\[(IPv6:[a-fA-F0-9:.]+)\]/i) ||
-                        cleanHeader.match(/\[([a-fA-F0-9]*:[a-fA-F0-9:]*:[a-fA-F0-9:.]*)\]/) ||
-                        // Microsoft writes "from host (203.0.113.5)" with no brackets.
-                        cleanHeader.match(/\bfrom\s+[^\s;()]+\s+\(([0-9a-fA-F:.]+)\)/i);
-        if (ipMatch && (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ipMatch[1]) || parseIpv6(ipMatch[1]))) hop.ip = ipMatch[1];
+        hop.ip = connectingIp(header);
 
         hop.helo = cleanHeader.match(/\bhelo[=\s]+([^\s)\];]+)/i)?.[1] ?? null;
         const tlsMatch = cleanHeader.match(/\b(?:version=|using\s+)(TLS|SSL)v?(\d)(?:[._](\d))?/i);
@@ -702,7 +750,7 @@
     return ownerCache.get(ip.text);
   }
 
-  const IpAddress = { parseIpv6, embeddedIpv4, networkOwner, parseCymru, rdapSummary, clearCache: () => ownerCache.clear() };
+  const IpAddress = { connectingIp, isPublicIp, parseIpv6, embeddedIpv4, networkOwner, parseCymru, rdapSummary, clearCache: () => ownerCache.clear() };
 
   // --- MIME structure: the parts of a message, decoded, with their types and file names ---
   function headerFields(block) {
@@ -717,8 +765,8 @@
   // "text/plain; charset=utf-8", including RFC 2231 forms such as filename*=UTF-8''na%C3%AFve.pdf
   function headerParams(value) {
     const [main, ...rest] = String(value || '').match(/(?:"(?:[^"\\]|\\.)*"|[^;])+/g) || [''];
-    const params = {};
-    const pieces = {};
+    const params = Object.create(null);
+    const pieces = Object.create(null);
     for (const item of rest) {
       const at = item.indexOf('=');
       if (at < 0) continue;
@@ -776,17 +824,17 @@
       }
     }
     if (encoding === 'quoted-printable') {
-      const text = raw.replace(/=\r?\n/g, '');
-      const bytes = [];
-      for (let i = 0; i < text.length; i++) {
-        if (text[i] === '=' && /^[0-9a-f]{2}$/i.test(text.slice(i + 1, i + 3))) {
-          bytes.push(parseInt(text.slice(i + 1, i + 3), 16));
-          i += 2;
-        } else {
-          bytes.push(...stringBytes(text[i], wire));
-        }
+      const source = stringBytes(raw.replace(/=[ \t]*\r?\n/g, ''), wire);
+      const hex = byte => byte >= 48 && byte <= 57 ? byte - 48 : (byte | 32) >= 97 && (byte | 32) <= 102 ? (byte | 32) - 87 : -1;
+      const bytes = new Uint8Array(source.length);
+      let size = 0;
+      for (let i = 0; i < source.length; i++) {
+        const high = source[i] === 61 ? hex(source[i + 1]) : -1;
+        const low = high >= 0 ? hex(source[i + 2]) : -1;
+        if (low >= 0) i += 2;
+        bytes[size++] = low >= 0 ? high * 16 + low : source[i];
       }
-      return { bytes: Uint8Array.from(bytes) };
+      return { bytes: bytes.subarray(0, size) };
     }
     return wire ? { bytes: stringBytes(raw, true) } : { bytes: stringBytes(raw, false), text: raw };
   }

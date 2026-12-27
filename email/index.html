@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Emails are untrusted: only this page's own scripts may run, whatever a message contains. Lookups go to Cloudflare DNS and to
+     whichever registry RDAP redirects to; brand logos can be on any https host. "file:" keeps a local copy of the page working. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src https: data:; connect-src https:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Email Inspector</title>
 <link rel="stylesheet" href="v2_style.css">
 <link rel="stylesheet" href="v2_hacker.css">

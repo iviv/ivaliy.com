@@ -282,6 +282,8 @@ let pasteTimeout;
 let latestRun = 0;
 pasteInput.addEventListener('input', () => {
     const run = startRun();
+    // The text is being replaced, so a recheck mustn't bring the previous email back.
+    lastInput = null;
     const text = pasteInput.value;
     if (text.trim()) pasteTimeout = setTimeout(() => processRawEmail(text, run), 800);
 });
@@ -289,6 +291,8 @@ pasteInput.addEventListener('input', () => {
 const iconAttrs = 'aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
 const copiedIcon = `<svg width="16" height="16" ${iconAttrs}><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
 const fileIcon = `<svg width="20" height="20" ${iconAttrs}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`;
+// Phones and tablets have no paste shortcut and nothing to drag a file from.
+const touchOnly = matchMedia('(hover: none) and (pointer: coarse)').matches;
 const pasteKey = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘V' : 'Ctrl+V';
 
 // Once an email is loaded the drop zone shrinks to one line, so results start near the top.
@@ -302,7 +306,8 @@ loadedBar.innerHTML = `
         <button type="button" class="btn btn-primary loaded-choose">Choose file</button>
     </span>`;
 dropZone.appendChild(loadedBar);
-document.querySelector('.drop-hint').textContent = `or press ${pasteKey} anywhere on the page to paste one`;
+document.querySelector('.drop-hint').textContent = touchOnly ? '' : `or press ${pasteKey} anywhere on the page to paste one`;
+if (touchOnly) document.querySelector('.drop-title').textContent = 'Check an email';
 
 function formatBytes(bytes) {
     return bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
@@ -310,7 +315,7 @@ function formatBytes(bytes) {
 
 function showLoaded(source) {
     loadedBar.querySelector('.loaded-name').textContent = source.name;
-    loadedBar.querySelector('.loaded-meta').textContent = `${formatBytes(source.size)} · drop or paste (${pasteKey}) another email anywhere`;
+    loadedBar.querySelector('.loaded-meta').textContent = `${formatBytes(source.size)}${touchOnly ? '' : ` · drop or paste (${pasteKey}) another email anywhere`}`;
     dropZone.classList.add('is-compact');
 }
 
@@ -676,6 +681,7 @@ async function processRawEmail(input, run, source = null) {
     try {
         const parser = new EmailParser();
         const email = typeof input === 'string' ? parser.parse(input) : parser.parseBytes(input);
+        if (!Object.keys(email.headers).length) throw new Error('no email headers were found. Use the full message source, starting with its headers.');
         currentEmail = email;
         lastInput = { input, source };
         const dkimParser = new DkimParser();
@@ -862,6 +868,15 @@ function fromDomainOf(email) {
     return mailboxes.length === 1 ? mailboxes[0].domain.toLowerCase() : null;
 }
 
+function httpsUrl(text) {
+    try {
+        const url = new URL(text);
+        return url.protocol === 'https:' ? url.href : null;
+    } catch {
+        return null;
+    }
+}
+
 // BIMI: the From domain's record, or its organization's. One lookup per run, shared by the Summary and Sender Domain.
 const bimiCache = new Map();
 function bimiLookup(domain) {
@@ -873,7 +888,7 @@ function bimiLookup(domain) {
                 const record = (own || []).find(value => /^v=BIMI1/i.test(value)) || (parent || []).find(value => /^v=BIMI1/i.test(value)) || null;
                 if (!record) return { record: null };
                 const { tags } = EmailDns.parseTags(record);
-                return { record, tags, logo: tags.l && /^https:\/\//i.test(tags.l) ? tags.l : null, authority: tags.a && /^https:\/\//i.test(tags.a) ? tags.a : null };
+                return { record, tags, logo: httpsUrl(tags.l), authority: httpsUrl(tags.a) };
             }));
     }
     return bimiCache.get(domain);
@@ -887,11 +902,12 @@ function bimiStatus() {
     const subdomain = dmarc.fetchedDomain && dmarc.fetchedDomain !== dmarc.domain;
     const policy = String((subdomain ? dmarc.tags.sp || dmarc.tags.p : dmarc.tags.p) || '').toLowerCase();
     const partial = dmarc.tags.pct && dmarc.tags.pct !== '100';
-    const enforced = ['quarantine', 'reject'].includes(policy) && !partial;
+    const testing = /^y$/i.test(dmarc.tags.t || '');
+    const enforced = ['quarantine', 'reject'].includes(policy) && !partial && !testing;
     const then = summaryState.reported?.byMethod.dmarc?.result;
     const passed = dmarc.result === 'pass' || then === 'pass';
     const failed = !passed && (dmarc.result === 'fail' || then === 'fail');
-    return { bimi, policy, partial, enforced, passed, failed, show: enforced && passed && !network.offline };
+    return { bimi, policy, partial, testing, enforced, passed, failed, show: enforced && passed && !network.offline };
 }
 
 function updateBimiNote() {
@@ -905,7 +921,7 @@ function updateBimiNote() {
     slot.textContent = !status ? ''
         : status.show ? 'This message qualifies: DMARC passed under a policy that blocks failures, so mail clients that support BIMI can show the logo.'
         : status.failed ? 'This message failed DMARC, so mail clients won\'t show the logo.'
-        : !status.enforced ? `Mail clients won't show it: the DMARC policy is ${status.policy ? `p=${status.policy}` : 'missing'}${status.partial ? ` and covers only ${summaryState.dmarcDto.tags.pct}% of mail` : ''}, and BIMI needs quarantine or reject for all mail.`
+        : !status.enforced ? `Mail clients won't show it: the DMARC policy is ${status.policy ? `p=${status.policy}` : 'missing'}${status.partial ? ` and covers only ${summaryState.dmarcDto.tags.pct}% of mail` : status.testing ? ' in test mode (t=y)' : ''}, and BIMI needs quarantine or reject for all mail.`
         : 'Mail clients won\'t show it, because DMARC couldn\'t be confirmed for this message.';
     slot.hidden = !slot.textContent;
 }
@@ -1020,6 +1036,17 @@ function signedButChanged(dmarc) {
         : `${check.domain}'s signature still verifies but has expired` };
 }
 
+// DMARC can pass on a signature that covers only the start of the body (l=). Text added after that point still
+// verifies, so the pass doesn't vouch for it. Null when another signature that counts covers the whole body.
+function partlySignedPass(email, dmarc) {
+    const checks = (dmarc.checks || []).filter(check => check.kind === 'DKIM');
+    const counting = (email.dkimResults || []).filter((entry, index) => checks[index]?.counts);
+    const uncovered = ({ result }) => result.bodyHash?.signedBytes < result.bodyHash?.totalBytes;
+    if (dmarc.passedBy.includes('SPF') || !counting.length || !counting.every(uncovered)) return null;
+    const [{ dkim, result }] = counting;
+    return { domain: dkim.tags.d, signed: result.bodyHash.signedBytes, total: result.bodyHash.totalBytes };
+}
+
 // --- At a glance: one overall status beside the Summary heading, from every check and warning sign ---
 const glanceShield = 'M12 21.6s7.6-3.5 7.6-9.7V5.7L12 2.9 4.4 5.7v6.2c0 6.2 7.6 9.7 7.6 9.7z';
 const glanceMarks = {
@@ -1055,6 +1082,9 @@ function glanceChecks(email) {
         const genuine = signedButChanged(dmarc);
         if (dmarc.result === 'pass') {
             add('ok', `DMARC passed for ${dmarc.domain}`, 'section-dmarc');
+            const partial = partlySignedPass(email, dmarc);
+            if (partial) add('warn', `The signature from ${partial.domain} covers only the first ${partial.signed} of ${partial.total} bytes of the body, so anyone could have added the rest`,
+                'section-dkim', { row: 'from', short: 'Part of the body isn\'t signed' });
             if (deliveredFail) add('warn', `At delivery ${server} reported that DMARC failed`, 'section-summary');
         } else if (dmarc.result === 'fail') {
             if (genuine) add('warn', `DMARC fails, but ${genuine.text}`, 'section-dkim', { row: 'from', short: genuine.short });
@@ -1250,7 +1280,7 @@ function summaryWalkthrough(glance) {
         explainStep(3, 'Which delivery record was used', [rfcLink(8601, '5'), rfcLink(8601, '7.1'), rfcLink(5321, '4.4')], deliveryExplain(email))
     ];
     return explainWrap('How the overall status beside the heading was decided: every signal it looked at, what each found, and the rule that picks the status.',
-        steps, [], [`${rfcLink(7489)} DMARC, the main authentication signal`, `${rfcLink(8601)} Authentication-Results, and why forged ones are a risk`,
+        steps, [], [`${rfcLink(9989)} DMARC, the main authentication signal`, `${rfcLink(8601)} Authentication-Results, and why forged ones are a risk`,
             `${rfcLink(5321)} SMTP, whose Received headers trace the route`]);
 }
 
@@ -1617,9 +1647,10 @@ function isFreeHosting(host) {
 }
 
 const riskyExtensions = {
-    code: ['exe', 'scr', 'js', 'jse', 'vbs', 'vbe', 'bat', 'cmd', 'com', 'msi', 'ps1', 'jar', 'hta', 'lnk', 'wsf', 'cpl', 'reg', 'app', 'dmg', 'pkg'],
+    code: ['exe', 'scr', 'js', 'jse', 'vbs', 'vbe', 'bat', 'cmd', 'com', 'msi', 'ps1', 'jar', 'hta', 'lnk', 'wsf', 'cpl', 'reg', 'app', 'dmg', 'pkg',
+        'pif', 'wsh', 'msc', 'msix', 'appx', 'chm', 'xll', 'url', 'scf', 'command'],
     browser: ['html', 'htm', 'shtml', 'svg', 'xhtml'],
-    macro: ['docm', 'xlsm', 'pptm', 'xlam', 'dotm'],
+    macro: ['docm', 'xlsm', 'pptm', 'xlam', 'dotm', 'xlsb', 'xltm', 'potm', 'ppam', 'ppsm'],
     container: ['iso', 'img', 'vhd', 'vhdx', 'zip', 'rar', '7z', 'gz', 'tar', 'cab']
 };
 
@@ -1640,15 +1671,46 @@ function cleanText(text) {
         .replace(/\n{3,}/g, '\n\n').trim();
 }
 
+// Text such as "invoice.pdf" or "Node.js" has a domain's shape but doesn't end in a top-level domain.
 function looksLikeDomain(text) {
     const match = text.trim().match(/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/:?#]\S*)?$/i);
-    return match ? match[1].toLowerCase() : null;
+    return match && PublicSuffix.knownTld(match[1]) ? match[1].toLowerCase() : null;
 }
 
-function collectLinks(htmlPart, textPart) {
+// Mail filters replace links with their own checking address. The original is inside it, and that's the one to judge.
+function unwrapLink(url) {
+    const host = url.hostname.toLowerCase();
+    let target = null;
+    let wrapper = null;
+    if (host.endsWith('.safelinks.protection.outlook.com')) {
+        wrapper = 'Microsoft Safe Links';
+        target = url.searchParams.get('url');
+    } else if (host === 'urldefense.com' || host === 'urldefense.proofpoint.com') {
+        wrapper = 'Proofpoint URL Defense';
+        // v3 keeps the address between "__" marks, with special characters as "*"; v2 writes "%" as "-" and "/" as "_".
+        target = url.pathname.startsWith('/v3/') ? url.href.match(/\/v3\/__(.+?)__;/)?.[1]
+            : url.searchParams.get('u')?.replace(/-/g, '%').replace(/_/g, '/');
+        try {
+            target = target && decodeURIComponent(target);
+        } catch {
+            target = null;
+        }
+        // Browsers and v3 itself can fold "https://" to "https:/".
+        target = target?.replace(/^(https?):\/+/i, '$1://');
+    }
+    try {
+        const inner = new URL(target);
+        if (/^https?:$/.test(inner.protocol)) return { url: inner, wrapper };
+    } catch {
+        // Not wrapped, or the original can't be read.
+    }
+    return { url, wrapper: null };
+}
+
+function collectLinks(htmlParts, textParts) {
     const links = [];
     const images = [];
-    if (htmlPart) {
+    for (const htmlPart of htmlParts) {
         const doc = new DOMParser().parseFromString(htmlPart.text, 'text/html');
         for (const anchor of doc.querySelectorAll('a[href], area[href]')) {
             links.push({ href: anchor.getAttribute('href').trim(), text: cleanText(anchor.textContent || anchor.getAttribute('alt') || '') });
@@ -1657,7 +1719,8 @@ function collectLinks(htmlPart, textPart) {
             const width = image.getAttribute('width'), height = image.getAttribute('height');
             images.push({ src: image.getAttribute('src').trim(), pixel: (width === '1' || width === '0') && (height === '1' || height === '0') });
         }
-    } else if (textPart) {
+    }
+    for (const textPart of htmlParts.length ? [] : textParts) {
         for (const [href] of textPart.text.matchAll(/https?:\/\/[^\s<>()"']+/gi)) links.push({ href: href.replace(/[.,;:!?]+$/, ''), text: '' });
     }
     return { links, images };
@@ -1677,12 +1740,15 @@ function linkGroups(links, fromDomain) {
             if (/^(mailto|tel):$/.test(url.protocol)) other.push(link);
             continue;
         }
+        const unwrapped = unwrapLink(url);
+        url = unwrapped.url;
         const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
         const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':');
         const domain = isIp ? host : registrableDomain(host) || host;
-        const group = groups.get(domain) || { domain, hosts: new Set(), links: [], flags: new Set(), mismatches: [] };
+        const group = groups.get(domain) || { domain, hosts: new Set(), links: [], flags: new Set(), wrappers: new Set(), mismatches: [] };
         group.hosts.add(host);
         group.links.push({ ...link, href: url.href });
+        if (unwrapped.wrapper) group.wrappers.add(unwrapped.wrapper);
         if (isIp) group.flags.add('ip');
         if (url.protocol === 'http:') group.flags.add('http');
         if (host.includes('xn--')) group.flags.add('punycode');
@@ -1694,17 +1760,21 @@ function linkGroups(links, fromDomain) {
         }
         groups.set(domain, group);
     }
-    const tracker = domain => clickTrackers.find(([key]) => domain === key || domain.endsWith('.' + key))?.[1] || null;
+    // Matched on the full host names: some services track from a name under a bigger company's domain.
+    const tracker = hosts => clickTrackers.find(([key]) => [...hosts].some(host => host === key || host.endsWith('.' + key)))?.[1] || null;
     const from = fromDomain ? registrableDomain(fromDomain) : null;
     return {
-        groups: [...groups.values()].map(group => ({ ...group, tracker: tracker(group.domain), isFrom: group.domain === from }))
+        groups: [...groups.values()].map(group => ({ ...group, tracker: tracker(group.hosts), isFrom: group.domain === from }))
             .sort((a, b) => (b.flags.has('mismatch') - a.flags.has('mismatch')) || b.links.length - a.links.length),
         other
     };
 }
 
 function attachmentWarning(name) {
-    const lower = (name || '').toLowerCase();
+    // Characters that reverse the text direction make "exe.fdp" read as "pdf.exe" backwards.
+    if (/[\u202a-\u202e\u2066-\u2069]/.test(name || '')) return ['status-fail', 'Disguised file name', 'Hidden characters make its name read differently from what it is'];
+    // Windows drops dots and spaces at the end of a name, so "invoice.exe." is still a program.
+    const lower = (name || '').toLowerCase().replace(/[.\s]+$/, '');
     const parts = lower.split('.');
     const ext = parts.length > 1 ? parts.at(-1) : '';
     if (parts.length > 2 && riskyExtensions.code.includes(ext) && /^(pdf|docx?|xlsx?|jpe?g|png|txt)$/.test(parts.at(-2))) {
@@ -1761,14 +1831,20 @@ function displayContent(email) {
         contentOutput.innerHTML = `<div class="error">Couldn't read the message structure: ${escapeHtml(error.message)}</div>`;
         return;
     }
-    const textPart = leaves.find(part => !part.attachment && part.contentType === 'text/plain' && cleanText(part.text).length > 40);
-    const htmlPart = leaves.find(part => !part.attachment && part.contentType === 'text/html');
+    // Some mail apps split the text around attachments, so a message can have several parts of each kind.
+    const partsOf = type => leaves.filter(part => !part.attachment && part.contentType === type && cleanText(part.text));
+    const htmlParts = partsOf('text/html');
+    let textParts = partsOf('text/plain');
+    // A short plain-text part beside HTML is usually only "view this in a browser".
+    if (htmlParts.length && textParts.reduce((sum, part) => sum + cleanText(part.text).length, 0) <= 40) textParts = [];
+    const textPart = textParts[0];
+    const htmlPart = htmlParts[0];
     const attachments = leaves.filter(part => part.attachment);
-    const text = textPart ? cleanText(textPart.text) : htmlPart ? htmlToText(htmlPart.text) : '';
+    const text = textPart ? textParts.map(part => cleanText(part.text)).join('\n\n') : htmlParts.map(part => htmlToText(part.text)).join('\n\n');
     const from = firstHeader(email, 'From');
     const fromMailboxes = from ? EmailAddress.parseMailboxes(from) : [];
     const fromDomain = fromMailboxes.length === 1 ? fromMailboxes[0].domain : null;
-    const { links, images } = collectLinks(htmlPart, textPart);
+    const { links, images } = collectLinks(htmlParts, textParts);
     const { groups, other } = linkGroups(links, fromDomain);
     const remote = images.filter(image => /^https?:/i.test(image.src));
     const pixels = remote.filter(image => image.pixel).length;
@@ -1788,6 +1864,7 @@ function displayContent(email) {
             <td class="link-count">${group.links.length}</td>
             <td>${[group.isFrom ? '<span class="status-pass">From domain</span>' : '',
                 group.tracker ? `<span class="status-neutral">Click tracking · ${escapeHtml(group.tracker)}</span>` : '',
+                ...[...group.wrappers].map(name => `<span class="status-neutral">Unwrapped from ${escapeHtml(name)}</span>`),
                 ...[...group.flags].map(flag => `<span class="${flagLabels[flag][0]}">${flagLabels[flag][1]}</span>`)].join(' ')}
                 ${group.mismatches.slice(0, 2).map(item => checkNote(`Text shows <code>${escapeHtml(item.shown)}</code>, but the link goes to <code>${escapeHtml(new URL(item.href).hostname)}</code>`)).join('')}
                 <button type="button" class="link-toggle" aria-controls="links-${index}" aria-expanded="false">Show links</button>
@@ -1872,7 +1949,7 @@ async function domainRegistration(domain) {
         const event = action => json.events?.find(item => item.eventAction === action)?.eventDate;
         const registrar = json.entities?.find(entity => entity.roles?.includes('registrar'))
             ?.vcardArray?.[1]?.find(item => item[0] === 'fn')?.[3];
-        return { url, status: response.status, registered: event('registration') || null, expires: event('expiration') || null, registrar: registrar || null };
+        return { url, status: response.status, registered: Number.isNaN(Date.parse(event('registration'))) ? null : event('registration'), expires: event('expiration') || null, registrar: registrar || null };
     } catch (error) {
         return { url, status: null, error: error.message, registered: null };
     }
@@ -1932,7 +2009,7 @@ function domainWalkthrough(ctx) {
 
     const bimiQuestions = [...pick('TXT', 'default._bimi.' + domain), ...(org !== domain ? pick('TXT', 'default._bimi.' + org) : [])];
     const bimi = ctx.bimi || {};
-    steps.push(explainStep(5, 'Brand logo (BIMI)', [docLink('https://datatracker.ietf.org/doc/draft-brand-indicators-for-message-identification/', 'BIMI draft'), rfcLink(7489, '6.3')], `
+    steps.push(explainStep(5, 'Brand logo (BIMI)', [docLink('https://datatracker.ietf.org/doc/draft-brand-indicators-for-message-identification/', 'BIMI draft'), rfcLink(9989, '4.7')], `
         <p>A domain can publish a logo for mail clients to show next to its messages, at <code>default._bimi.</code> plus the domain,
         or its organization's. Clients show it only when the message passes DMARC under a policy that quarantines or rejects
         failing mail, and the big ones also want a mark certificate (<code>a=</code>) proving the brand owns the logo.</p>
@@ -1962,8 +2039,9 @@ function domainStandards() {
 
 function ageText(date) {
     const days = Math.floor((Date.now() - date.getTime()) / 86400000);
-    if (days < 60) return `${days} days ago`;
-    if (days < 730) return `${Math.round(days / 30.4)} months ago`;
+    if (days < 1) return 'today';
+    if (days < 60) return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+    if (days < 731) return `${Math.round(days / 30.4)} months ago`;
     return `${Math.floor(days / 365.25)} years ago`;
 }
 
@@ -3175,7 +3253,7 @@ function spfTerm(token) {
 
 function spfTermLabel(term, domain) {
     switch (term.type) {
-        case 'include': return spfProvider(term.target) || term.target.replace(/\/.*$/, '');
+        case 'include': return spfProvider(term.target) || term.target?.replace(/\/.*$/, '') || 'Include without a domain';
         case 'redirect': return `Policy of ${spfProvider(term.target) || term.target}`;
         case 'ip4': case 'ip6': return 'Listed addresses';
         case 'a': return term.target ? `Servers of ${term.target}` : 'The domain\'s own servers';
@@ -3327,7 +3405,7 @@ const glossary = {
     'qualifier': 'The sign before an SPF rule: + pass (the default), - fail, ~ softfail, ? neutral. It sets the result when the rule matches.',
     'void lookup': 'A DNS lookup for an SPF rule that comes back empty. More than two make the policy fail with a PermError.',
     'arc set': 'The three ARC headers one server adds: the results it recorded, a signature of the message, and a seal over all sets so far.',
-    'tree walk': 'DMARCbis\'s way to find a policy and an organization: ask for DMARC records at each level of the name, from the full name up.',
+    'tree walk': 'DMARC\'s way to find a policy and an organization: ask for DMARC records at each level of the name, from the full name up.',
     'nxdomain': 'A DNS answer meaning the name doesn\'t exist at all, as opposed to existing without the record asked for.',
     'rdap': 'Registration Data Access Protocol: the JSON-based successor to WHOIS, run by domain and IP address registries.',
     'received header': 'A trace line each mail server adds above the others when it accepts a message: who handed it over, when, and how.',
@@ -3600,7 +3678,7 @@ function spfWalkthrough(spfDto) {
             : `<p>The envelope domain <code>${breakable(envelope)}</code> isn't the From domain <code>${breakable(fromDomain)}</code> or part of
                 the same organization. So whatever SPF says, it can't count toward DMARC for the address you see in From; only a
                 DKIM signature from that domain could.</p>`;
-    steps.push(explainStep(steps.length + 1, 'What it means for the From address', [rfcLink(7489, '3.1'), rfcLink(7489, '3.1.2')], dmarcBody));
+    steps.push(explainStep(steps.length + 1, 'What it means for the From address', [rfcLink(9989, '4.4'), rfcLink(9989, '4.4.2')], dmarcBody));
 
     const commands = [...spfDto.operations.map(entry => `dig +short ${entry.type} ${entry.name}`), ...(ip ? [`dig +short -x ${ip}`] : [])];
     return `
@@ -3614,7 +3692,7 @@ function spfWalkthrough(spfDto) {
             <h4>Standards</h4>
             <ul class="explain-standards">
                 <li>${rfcLink(7208)} Sender Policy Framework (SPF)</li>
-                <li>${rfcLink(7489)} DMARC, which decides whether SPF counts for the From address</li>
+                <li>${rfcLink(9989)} DMARC, which decides whether SPF counts for the From address</li>
                 <li>${rfcLink(8601)} Authentication-Results, where receivers record their results</li>
                 <li>${rfcLink(5321)} SMTP, where the envelope sender and HELO come from</li>
             </ul>
@@ -3666,8 +3744,6 @@ resultsDiv.addEventListener('click', event => {
 function docLink(href, label) {
     return `<a class="rfc-link" href="${href}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
 }
-
-const dmarcbisLink = () => docLink('https://datatracker.ietf.org/doc/draft-ietf-dmarc-dmarcbis/', 'DMARCbis');
 
 function ordinal(n) {
     return n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
@@ -3831,7 +3907,7 @@ function dkimWalkthrough(dkim, result) {
     const relationText = relation.kind === 'exact' ? `${domain} is the From domain`
         : relation.kind === 'relaxed' ? `${domain} belongs to the same organization as the From domain <code>${breakable(relation.fromDomain)}</code>`
         : relation.kind === 'none' ? `${domain} isn't the From domain <code>${breakable(relation.fromDomain)}</code> or part of the same organization` : 'The From domain is unknown';
-    steps.push(explainStep(steps.length + 1, 'What it means for the From address', [rfcLink(7489, '3.1.1')], `
+    steps.push(explainStep(steps.length + 1, 'What it means for the From address', [rfcLink(9989, '4.4.1')], `
         <p>${relationText}. ${relation.kind === 'none' ? 'So even a valid signature here says nothing about the address you see in From.'
             : relation.kind === 'unknown' ? '' : `So when it verifies, it counts toward DMARC for that address${relation.kind === 'relaxed' ? ' (unless the policy asks for an exact match with <code>adkim=s</code>)' : ''}.`}</p>`));
 
@@ -3844,12 +3920,12 @@ function dkimWalkthrough(dkim, result) {
             <li>${rfcLink(6376)} DomainKeys Identified Mail (DKIM) signatures</li>
             <li>${rfcLink(8301)} Which algorithms and key sizes DKIM accepts</li>
             <li>${rfcLink(8463)} Ed25519 for DKIM</li>
-            <li>${rfcLink(7489)} DMARC, which decides whether a signature counts for the From address</li>
+            <li>${rfcLink(9989)} DMARC, which decides whether a signature counts for the From address</li>
         </ul>
     </div>`;
 }
 
-// --- DMARC, step by step (RFC 7489) ---
+// --- DMARC, step by step (RFC 9989) ---
 function dmarcCheckSentence(check, dto) {
     const domain = check.domain ? `<code>${breakable(check.domain)}</code>` : 'an unknown domain';
     const from = `<code>${breakable(dto.domain)}</code>`;
@@ -3874,7 +3950,7 @@ function dmarcWalkthrough(dto) {
     const steps = [];
     const from = email ? firstHeader(email, 'From') : null;
     const domain = dto.domain ? `<code>${breakable(dto.domain)}</code>` : null;
-    steps.push(explainStep(1, 'Find the author domain', [rfcLink(7489, '6.6.1'), rfcLink(5322, '3.6.2')], `
+    steps.push(explainStep(1, 'Find the author domain', [rfcLink(9989, '5.3.1'), rfcLink(5322, '3.6.2')], `
         <p>DMARC protects the address you see: the domain in the From header. That's the one checked here.</p>
         <dl class="facts explain-facts"><div><dt>From</dt><dd class="mono">${from ? breakable(decodeMimeWords(from)) : 'Missing'}</dd></div>
             <div><dt>Author domain</dt><dd class="mono">${domain || 'None'}</dd></div></dl>
@@ -3885,7 +3961,7 @@ function dmarcWalkthrough(dto) {
     const subdomain = dto.fetchedDomain && dto.fetchedDomain !== dto.domain;
     const tags = dto.tags || {};
     const applying = subdomain && tags.sp ? 'sp' : 'p';
-    steps.push(explainStep(2, 'Find the policy', [rfcLink(7489, '6.6.3'), rfcLink(7489, '6.3'), dmarcbisLink()], `
+    steps.push(explainStep(2, 'Find the policy', [rfcLink(9989, '4.10.1'), rfcLink(9989, '4.7')], `
         <p>A domain publishes its DMARC policy in DNS at <code>_dmarc.</code> plus the domain. The receiver asks for the From
         domain's first; if there's none, it looks for the policy of the domain's organization.</p>
         ${explainQuestions(policyQuestions)}
@@ -3898,14 +3974,14 @@ function dmarcWalkthrough(dto) {
     if (!dto.record) return explainWrap('How this page decided DMARC, step by step.', steps, policyQuestions, dmarcStandards());
 
     const dkimChecks = (dto.checks || []).filter(check => check.kind === 'DKIM');
-    steps.push(explainStep(3, 'Check the DKIM signatures', [rfcLink(7489, '3.1.1')], `
+    steps.push(explainStep(3, 'Check the DKIM signatures', [rfcLink(9989, '4.4.1')], `
         <p>A DKIM signature counts when it verifies and its domain (<code>d=</code>) matches the From domain: exactly, or by
         ${term('organizational domain', 'organization')} when the policy allows relaxed matching (<code>adkim=r</code>, the default).</p>
         ${dkimChecks.length ? `<ol class="explain-rules">${dkimChecks.map(check => dmarcCheckSentence(check, dto)).join('')}</ol>`
             : '<p>The message has no DKIM signatures, so DKIM can\'t help.</p>'}`));
 
     const spfCheck = (dto.checks || []).find(check => check.kind === 'SPF');
-    steps.push(explainStep(4, 'Check SPF', [rfcLink(7489, '3.1.2'), rfcLink(7208, '2.6')], `
+    steps.push(explainStep(4, 'Check SPF', [rfcLink(9989, '4.4.2'), rfcLink(7208, '2.6')], `
         <p>SPF counts when it passes and the envelope domain (the bounce address, not the From line) matches the From domain:
         exactly, or by organization under relaxed matching (<code>aspf=r</code>, the default). The SMTP session isn't saved in
         the message, so this page only knows the envelope and sending IP from what the receiving server recorded. A pass
@@ -3914,9 +3990,9 @@ function dmarcWalkthrough(dto) {
 
     const orgQuestions = (dto.operations || []).filter(entry => entry.purpose === 'organization');
     if (orgQuestions.length) {
-        steps.push(explainStep(5, 'Compare organizations', [rfcLink(7489, '3.2'), dmarcbisLink()], `
+        steps.push(explainStep(5, 'Compare organizations', [rfcLink(9989, '4.10.2')], `
             <p>To tell whether two domains belong to the same organization, the page walks up each domain's labels asking for
-            DMARC records (the DMARCbis ${term('tree walk')}). The highest-level domain with a record, or the one a <code>psd=n</code>
+            DMARC records (a ${term('tree walk')}). The highest-level domain with a record, or the one a <code>psd=n</code>
             record marks, is the organization.</p>${explainQuestions(orgQuestions)}`));
     }
 
@@ -3928,8 +4004,8 @@ function dmarcWalkthrough(dto) {
     const action = tags[applying] ? (policyActions[String(tags[applying]).toLowerCase()] || tags[applying]) : null;
     const pct = tags.pct && tags.pct !== '100' ? ` for ${escapeHtml(tags.pct)}% of failing mail` : '';
     const handling = dto.result === 'pass' ? `Mail that passes is handled normally; <code>${applying}=${escapeHtml(tags[applying] || '')}</code> only matters for mail that fails.`
-        : action ? `For mail that fails, the policy asks receivers to: <b>${escapeHtml(action.toLowerCase())}</b>${pct}. Receivers may decide otherwise.` : '';
-    steps.push(explainStep(steps.length + 1, 'The result', [rfcLink(7489, '6.6.2'), rfcLink(7489, '6.6.4')], `
+        : action ? `For mail that fails, the policy asks receivers to: <b>${escapeHtml(action.toLowerCase())}</b>${pct}${/^y$/i.test(tags.t || '') ? ', or one step milder, since the policy is in test mode (<code>t=y</code>)' : ''}. Receivers may decide otherwise.` : '';
+    steps.push(explainStep(steps.length + 1, 'The result', [rfcLink(9989, '5.3.5'), rfcLink(9989, '5.3.6')], `
         <p><span class="${verdictClass(offlineStatus(dto.result))}">${escapeHtml(verdictLabel(offlineStatus(dto.result)))}</span> ${meaning}</p>
         ${handling ? `<p>${handling}</p>` : ''}
         ${dto.result === 'fail' && signedButChanged(dto) ? `<p>Even so, ${escapeHtml(signedButChanged(dto).text)}, so the message most likely did come from ${domain}.</p>` : ''}
@@ -3940,7 +4016,7 @@ function dmarcWalkthrough(dto) {
 }
 
 function dmarcStandards() {
-    return [`${rfcLink(7489)} DMARC`, `${dmarcbisLink()} The DMARC revision, including the tree walk`,
+    return [`${rfcLink(9989)} DMARC, including the tree walk`,
         `${rfcLink(6376)} DKIM`, `${rfcLink(7208)} SPF`];
 }
 
@@ -4127,13 +4203,15 @@ function dmarcPolicyRows(dto) {
     const action = value => policyActions[(value || '').toLowerCase()] || value;
     const mode = value => (value || 'r').toLowerCase() === 's' ? 'strict (exact domain)' : 'relaxed (same organization)';
     const subdomainApplies = dto.fetchedDomain && dto.fetchedDomain !== dto.domain;
-    const applies = '<span class="policy-applies">applies to this message</span>';
+    const applies = '<span class="policy-applies">applies to this domain</span>';
     const rows = [
-        ['If mail fails DMARC', escapeHtml(action(tags.p)) + (subdomainApplies ? '' : applies), `p=${tags.p}`],
-        ['Subdomains', escapeHtml(tags.sp ? action(tags.sp) : `${action(tags.p)} (same as above)`) + (subdomainApplies ? applies : ''), tags.sp ? `sp=${tags.sp}` : 'sp not set']
+        ['If mail fails DMARC', escapeHtml(action(tags.p) || policyActions.none) + (subdomainApplies ? '' : applies), tags.p ? `p=${tags.p}` : 'p not set'],
+        ['Subdomains', escapeHtml(tags.sp ? action(tags.sp) : `${action(tags.p) || policyActions.none} (same as above)`) + (subdomainApplies ? applies : ''), tags.sp ? `sp=${tags.sp}` : 'sp not set']
     ];
     if (tags.np) rows.push(['Subdomains that don\'t exist', escapeHtml(action(tags.np)), `np=${tags.np}`]);
-    rows.push(['Applies to', !tags.pct || tags.pct === '100' ? 'All failing mail' : `${escapeHtml(tags.pct)}% of failing mail`, tags.pct ? `pct=${tags.pct}` : 'pct not set (100)']);
+    // RFC 9989 replaced pct with t, but many records still have it.
+    if (tags.pct) rows.push(['Applies to', `${tags.pct === '100' ? 'All failing mail' : `${escapeHtml(tags.pct)}% of failing mail`} (receivers following RFC 9989 ignore this)`, `pct=${tags.pct}`]);
+    if (tags.t) rows.push(['Test mode', /^y$/i.test(tags.t) ? 'On: receivers are asked to act one step milder than the policy' : 'Off', `t=${tags.t}`]);
     rows.push(['Domain matching', (tags.adkim || 'r').toLowerCase() === (tags.aspf || 'r').toLowerCase()
         ? `${mode(tags.adkim).replace(/^./, letter => letter.toUpperCase())} for DKIM and SPF` : `DKIM ${mode(tags.adkim)}, SPF ${mode(tags.aspf)}`,
         tags.adkim || tags.aspf ? [tags.adkim && `adkim=${tags.adkim}`, tags.aspf && `aspf=${tags.aspf}`].filter(Boolean).join(', ') : 'adkim, aspf not set (relaxed)']);
@@ -4141,7 +4219,7 @@ function dmarcPolicyRows(dto) {
     if (tags.ruf) rows.push(['Failure reports to', addressList(tags.ruf), 'ruf']);
     if (tags.fo) rows.push(['Failure reports when', escapeHtml(tags.fo.split(':').map(option => failureOptions[option.trim()] || option).join(', ')), `fo=${tags.fo}`]);
     if (tags.ri) rows.push(['Report interval', `Every ${escapeHtml(formatDuration(Number(tags.ri), false).replace(/ 0 s$/, ''))}`, `ri=${tags.ri}`]);
-    const known = new Set(['v', 'p', 'sp', 'np', 'pct', 'adkim', 'aspf', 'rua', 'ruf', 'fo', 'ri']);
+    const known = new Set(['v', 'p', 'sp', 'np', 'pct', 'adkim', 'aspf', 'rua', 'ruf', 'fo', 'ri', 't']);
     for (const [key, value] of Object.entries(tags)) {
         if (!known.has(key)) rows.push([`Tag ${escapeHtml(key)}`, `<span class="mono">${escapeHtml(value)}</span>`, `${key}=${value}`]);
     }
@@ -4281,6 +4359,10 @@ function dkimVerdict(dkim, result) {
     const domain = `<code>${escapeHtml(dkim.tags.d || 'unknown')}</code>`;
     const expiry = dkim.tags.x ? escapeHtml(formatUnixTime(dkim.tags.x)) : '';
     const headers = dkimHeadersVerified(result);
+    const body = result.bodyHash;
+    if (result.valid && body?.signedBytes < body?.totalBytes) {
+        return { cls: 'notice', text: `The signature verifies, but it covers only the first ${body.signedBytes} of ${body.totalBytes} bytes of the body (l=). Anyone could have added the rest after ${domain} signed it.` };
+    }
     if (result.valid) return { cls: 'dkim-verdict', text: `Verified: the signed headers and body are exactly as ${domain} signed them.` };
     if (result.bodyMissing) {
         return headers === true ? { cls: 'notice', text: 'Only the headers were provided, so the body can\'t be checked. The signed headers verify against the current key.' }
@@ -4367,6 +4449,7 @@ function displayDkimResult(i, dkim, result) {
     const checks = [
         result.bodyMissing ? dkimCheckRow(null, 'Body not provided', 'Only headers were given, so the body hash can\'t be checked')
             : bhResult.valid === undefined ? dkimCheckRow(null, 'Body not checked', escapeHtml(result.error || ''))
+            : bhResult.valid && bhResult.signedBytes < bhResult.totalBytes ? dkimCheckRow('warn', 'Only part of the body is signed', `The first ${bhResult.signedBytes} of ${bhResult.totalBytes} bytes match; the rest isn't protected`)
             : bhResult.valid ? dkimCheckRow(true, 'Body matches what was signed', '')
             : dkimCheckRow(false, 'Body changed after signing', 'Its hash differs from the one in the signature'),
         headers === true ? dkimCheckRow(true, 'Signed headers verify', 'Checked against the key published today')
@@ -4414,7 +4497,8 @@ function displayDkimResult(i, dkim, result) {
             ${detailDisclosureIcon}<span>Key record</span><span class="toggle-meta">${escapeHtml(keyName)}</span>
         </button>
         <div id="dkim-dns-${i}" class="disclosure-panel is-rows hidden">${detailRows([
-            { label: 'Key lookup command', value: dkim.dnsCommand || 'dig TXT ' + keyName },
+            // Only a checked name goes into a command people paste into a terminal.
+            { label: 'Key lookup command', value: dkim.dnsCommand || 'Not looked up' },
             { label: 'Raw key record', html: recordHtml(dnsOutput), copy: dnsOutput }])}
             ${dkim.dnsTags ? `<div class="detail-heading">Key record tags</div>${tagRows(dkim.dnsTags)}` : ''}
         </div>`, dkimWalkthrough(dkim, result));

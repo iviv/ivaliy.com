@@ -1572,7 +1572,7 @@ h4::after {
     display: block;
     margin-top: 2px;
     color: var(--muted);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
 }
 
 /* Authentication: each check now, beside what the receiving server recorded at delivery. */
@@ -1623,7 +1623,10 @@ h4::after {
     white-space: nowrap;
 }
 
-.summary-auth thead .mono { font-size: inherit; }
+/* The server's name can be long; it wraps rather than widening the table. */
+.summary-auth thead .summary-col-then { white-space: normal; }
+
+.summary-auth thead .mono { font-size: inherit; overflow-wrap: anywhere; }
 
 .summary-col-check { width: 4.75rem; }
 .summary-col-now { width: 6.5rem; }
@@ -1644,7 +1647,7 @@ h4::after {
     white-space: nowrap;
 }
 
-.summary-auth-found { overflow-wrap: break-word; }
+.summary-auth-found { overflow-wrap: anywhere; }
 
 .summary-then-result {
     display: inline-flex;
@@ -1669,10 +1672,7 @@ h4::after {
     color: var(--muted);
 }
 
-.summary-then-note .mono {
-    font-size: inherit;
-    white-space: nowrap;
-}
+.summary-then-note .mono { font-size: inherit; }
 
 .summary-then-none {
     font-size: 0.875rem;
@@ -4071,10 +4071,25 @@ h4::after {
 @media (max-width: 420px) {
     .tagline { display: none; }
     .facts { grid-template-columns: 1fr; }
-
-    /* Too narrow for a long hostname on one line, so it may break. */
-    .summary-host.is-block {
-        white-space: normal;
-        overflow-wrap: anywhere;
-    }
 }
+
+/* Names and values come from the email and can be one long unbroken string; they wrap instead of widening the page. */
+.section { overflow-wrap: break-word; }
+
+.summary-name,
+.summary-flag,
+.summary-auth-note,
+.dmarc-domain,
+.dmarc-checks .check-note,
+.glance-reasons li,
+.content-table th,
+.content-table td.mono,
+.content-table .check-note,
+.route-org-name,
+.route-chip,
+.route-edge-line,
+.reported-prop,
+.reported-results th,
+.dkim-header-chip,
+.hdr-name-text,
+.toggle-meta { overflow-wrap: anywhere; min-width: 0; }

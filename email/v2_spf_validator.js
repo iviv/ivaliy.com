@@ -1,11 +1,11 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
     const parser = require('./v2_email_parser');
-    module.exports = factory(require('./v2_dns'), parser.EmailAddress, parser.DeliveryRecords);
+    module.exports = factory(require('./v2_dns'), parser.EmailAddress, parser.DeliveryRecords, parser.IpAddress);
   } else {
-    Object.assign(root, factory(root.EmailDns, root.EmailAddress, root.DeliveryRecords));
+    Object.assign(root, factory(root.EmailDns, root.EmailAddress, root.DeliveryRecords, root.IpAddress));
   }
-}(typeof self !== 'undefined' ? self : this, function (dns, address, delivery) {
+}(typeof self !== 'undefined' ? self : this, function (dns, address, delivery, ipAddress) {
   const verdicts = { '+': 'Pass', '-': 'Fail', '~': 'SoftFail', '?': 'Neutral' };
 
   class SpfError extends Error {
@@ -57,10 +57,11 @@
     const terms = [];
     const modifiers = new Map();
     for (const token of record.split(/ +/).slice(1).filter(Boolean)) {
-      const modifier = token.match(/^([a-z][a-z0-9_.-]*)=(.+)$/i);
+      const modifier = token.match(/^([a-z][a-z0-9_.-]*)=(.*)$/i);
       if (modifier) {
         const name = modifier[1].toLowerCase();
         if (name !== 'redirect' && name !== 'exp') continue;
+        if (!modifier[2]) throw new SpfError('PermError', 'SPF ' + name + ' modifier names no domain');
         if (modifiers.has(name)) throw new SpfError('PermError', 'Duplicate SPF modifier');
         modifiers.set(name, modifier[2]);
         continue;
@@ -145,7 +146,10 @@
 
   function peerIp(value) {
     const ipText = value?.trim().replace(/^\[|\]$/g, '').replace(/^IPv6:/i, '');
-    return ipText && parseIp(ipText) ? ipText : null;
+    if (!ipText || !parseIp(ipText)) return null;
+    // An IPv4 client on an IPv6 socket is logged as ::ffff:192.0.2.1; SPF checks it as IPv4 (RFC 7208 section 5).
+    const embedded = ipAddress.embeddedIpv4(ipText);
+    return embedded?.kind === 'IPv4-mapped' ? embedded.ipv4 : ipText;
   }
 
   // Only records the Received chain ties to a receiving server; ones the sender could have written are left out.
@@ -193,8 +197,7 @@
   function relayPeer(header) {
     const from = header.match(/^\s*from\s+(.+?)\s+by\s+([^\s;(]+)/i);
     if (!from) return null;
-    const peers = from[1].matchAll(/\[([^\]]+)\]|([^\s()[\];]+)/g);
-    const ip = Array.from(peers, match => peerIp(match[1] ?? match[2])).find(Boolean);
+    const ip = peerIp(ipAddress.connectingIp(header));
     if (!ip) return null;
     return {
       ip, source: 'Received', helo: dns.mailboxDomain(from[1].split(/\s+/)[0]),
@@ -202,7 +205,8 @@
     };
   }
 
-  function inferSession(headers, reports) {
+  function inferSession(email, reports) {
+    const { headers } = email;
     const allReports = [...reports.received, ...reports.auth];
     const returnPath = envelopeFrom(address.getHeader(headers, 'Return-Path'));
     const reportedEnvelope = allReports.find(report => report.envelope && !report.heloOnly);
@@ -212,9 +216,15 @@
       (!report.envelope || (report.envelope.domain === envelope?.domain && report.envelope.empty === envelope?.empty)));
     const explicitPeer = relevant.find(report => report.ip);
     const receiver = explicitPeer?.receiver || relevant.find(report => report.receiver)?.receiver;
-    const hops = headerValues(headers, 'Received').map(relayPeer).filter(Boolean);
+    const received = headerValues(headers, 'Received').map(relayPeer);
+    const hops = received.filter(Boolean);
+    // Steps inside the receiver's own network (a local filter handing the message back, say) name private addresses.
+    // The sending IP is the one the receiving organization took the message from, or else the topmost public one.
+    const outside = hop => Boolean(hop) && ipAddress.isPublicIp(hop.ip);
+    const { hops: trace, entry } = delivery.assess(email);
     const relay = hops.find(hop => hop.ip === explicitPeer?.ip) ||
-      hops.find(hop => receiver && hop.receiver === receiver) || (!explicitPeer ? hops[0] : null);
+      hops.find(hop => receiver && hop.receiver === receiver && outside(hop)) ||
+      (!explicitPeer ? [received[trace.indexOf(entry)], ...hops].find(outside) : null);
     const peer = explicitPeer || relay;
     const helo = explicitPeer?.helo ||
       relevant.find(report => report.helo && (!explicitPeer || report.receiver === receiver))?.helo || relay?.helo;
@@ -464,7 +474,7 @@
         const mailbox = envelope?.empty ? envelopeFrom(helo ? 'postmaster@' + helo : null) : envelope;
         session = { ipText: peerIp(smtp.ip), mailbox, helo, emptyEnvelope: envelope?.empty, mailboxSource: envelope?.empty ? 'HELO' : 'SMTP' };
       } else {
-        session = inferSession(email.headers, reports);
+        session = inferSession(email, reports);
       }
       const { ipText, ipSource, mailbox, helo, emptyEnvelope, mailboxSource } = session;
       dto.domain = mailbox?.domain ?? null;
