@@ -566,9 +566,7 @@ document.addEventListener('click', (event) => {
     if (!panel) return;
     const expanded = !panel.classList.toggle('hidden');
     button.setAttribute('aria-expanded', String(expanded));
-    if (button.classList.contains('section-toggle')) {
-        sectionsTouched = true;
-    } else if (button.classList.contains('theme-more-btn')) {
+    if (button.classList.contains('theme-more-btn')) {
         button.textContent = expanded ? button.dataset.open : button.dataset.closed;
     } else if (button.classList.contains('link-toggle')) {
         button.textContent = expanded ? 'Hide links' : 'Show links';
@@ -693,7 +691,7 @@ function startRun({ keepSections = false } = {}) {
     network.requests = [];
     network.example = null;
     scheduleNetworkUpdate();
-    if (!keepSections) foldSections();
+    if (!keepSections) openSections();
     errorMsg.classList.add('hidden');
     errorMsg.textContent = '';
     resultsDiv.classList.add('hidden');
@@ -767,15 +765,13 @@ async function processRawEmail(input, run, source = null) {
     }
 }
 
-// --- Sections: each is one line with its status and finding, and opens to the details ---
+// --- Sections: a line with the status and finding, then the details, which fold away ---
 const sectionLabels = { 'section-content': 'Message content', 'section-dmarc': 'DMARC', 'section-spf': 'SPF', 'section-dkim': 'DKIM',
     'section-relay': 'Hops', 'section-arc': 'ARC', 'section-domain': 'Sender domain', 'section-headers': 'Headers' };
 const flaggedGroup = document.getElementById('group-flagged');
 const restGroup = document.getElementById('group-rest');
-const wideScreen = matchMedia('(min-width: 641px)');
 const sectionState = {};
-// Whether the reader has opened or closed a section, and whether this email's sections have been sorted into groups.
-let sectionsTouched = false;
+// Whether this email's sections have been sorted into groups.
 let sectionsSorted = false;
 
 for (const id of Object.keys(sectionLabels)) {
@@ -784,6 +780,24 @@ for (const id of Object.keys(sectionLabels)) {
         <span class="section-text"><span class="section-name">${sectionLabels[id]}</span><span class="section-finding"></span></span>
         <svg class="section-chevron" width="18" height="18" ${iconAttrs}><path d="m9 6 6 6-6 6"/></svg>`;
 }
+
+// The menu above the results: every section, with its mark when there is a result.
+const sectionNav = document.querySelector('.section-nav');
+sectionNav.innerHTML = `<a href="#section-summary">Summary</a>${Object.entries(sectionLabels).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}`;
+
+// Marks the section being read: the last one whose top has passed the menu.
+function markCurrentSection() {
+    if (resultsDiv.classList.contains('hidden')) return;
+    const links = [...sectionNav.children];
+    const tops = links.map(link => document.querySelector(link.hash).getBoundingClientRect().top);
+    const atEnd = scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
+    const current = atEnd ? links.length - 1 : Math.max(0, tops.findLastIndex(top => top < 100));
+    if (links[current].hasAttribute('aria-current')) return;
+    links.forEach((link, index) => index === current ? link.setAttribute('aria-current', 'true') : link.removeAttribute('aria-current'));
+    const { offsetLeft, offsetWidth } = links[current];
+    sectionNav.scrollTo({ left: offsetLeft - (sectionNav.clientWidth - offsetWidth) / 2, behavior: 'instant' });
+}
+addEventListener('scroll', markCurrentSection, { passive: true });
 
 function sectionTone(result) {
     if (!result) return null;
@@ -805,10 +819,9 @@ function setSectionOpen(id, open) {
     document.getElementById(toggle.getAttribute('aria-controls')).classList.toggle('hidden', !open);
 }
 
-function foldSections() {
-    sectionsTouched = false;
+function openSections() {
     sectionsSorted = false;
-    for (const id of Object.keys(sectionLabels)) setSectionOpen(id, false);
+    for (const id of Object.keys(sectionLabels)) setSectionOpen(id, true);
 }
 
 const countOf = (count, one, many = one + 's') => `${count} ${count === 1 ? one : many}`;
@@ -852,6 +865,7 @@ function renderSections() {
         section.querySelector('.section-mark').innerHTML = icon ? `${statusIcon(icon)}<span class="visually-hidden">${said}: </span>`
             : `<span class="section-dot${tone === 'pending' ? ' is-pending' : ''}"></span>`;
         section.querySelector('.section-finding').textContent = sectionFinding(id);
+        sectionNav.querySelector(`[href="#${id}"]`).innerHTML = `${icon ? statusIcon(icon, 14) : ''}${sectionLabels[id]}`;
     }
     // Sorted once every check is in, so rows don't jump between groups while results arrive.
     const checked = summaryState.checks.dmarc && summaryState.domainDone && sectionState['section-arc']?.result !== 'pending';
@@ -871,7 +885,9 @@ function sortSections() {
         if (focused !== document.activeElement && list.contains(focused)) focused.focus({ preventScroll: true });
     }
     restGroup.querySelector('h2').textContent = flagged.length ? 'Everything else' : 'Details';
-    if (!sectionsSorted && !sectionsTouched && flagged.length && wideScreen.matches) setSectionOpen(flagged[0], true);
+    // The menu lists the sections in the order they're shown.
+    sectionNav.append(...[...flagged, ...rest].map(id => sectionNav.querySelector(`[href="#${id}"]`)));
+    markCurrentSection();
     sectionsSorted = true;
 }
 
@@ -882,7 +898,6 @@ resultsDiv.addEventListener('click', event => {
     if (!section) return;
     event.preventDefault();
     if (id in sectionLabels) setSectionOpen(id, true);
-    sectionsTouched = true;
     section.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
     section.querySelector('.section-toggle')?.focus({ preventScroll: true });
 });
