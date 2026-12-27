@@ -3226,7 +3226,7 @@ function spfRules(spfDto) {
             detail = `<span class="${cls}">${label}</span><span class="check-note">${meaning}${outcome === 'matched' ? '. This rule decided the result.' : ''}</span>`;
         } else if (outcome === 'matched') {
             const via = hit ? [hit.term.token] : path;
-            detail = `<span class="spf-rule-hit">${copiedIcon}Matched</span>${via.length ? checkNote(`${hit ? '' : 'via '}<code>${via.map(escapeHtml).join(' → ')}</code>`) : ''}`;
+            detail = `<span class="spf-rule-hit">${copiedIcon}Matched</span>${via.length ? checkNote(`${hit ? '' : 'via '}<code>${via.map(breakable).join(' → ')}</code>`) : ''}`;
         } else if (outcome === 'no-match') {
             detail = '<span class="check-note">Checked, no match</span>';
         } else if (outcome === 'error') {
@@ -3237,11 +3237,11 @@ function spfRules(spfDto) {
         const qualifier = term.type !== 'all' && term.qualifier !== '+' ? ` <span class="${allQualifiers[term.qualifier][0]}">${allQualifiers[term.qualifier][1]}</span>` : '';
         const label = ranges && ranges.length > 1 ? `${ranges.length} IP ranges` : spfTermLabel(term, spfDto.domain);
         const tokenCell = tokens.length > 1
-            ? `<span class="spf-token" title="${escapeHtml(tokens.join(' '))}" data-copy="${escapeHtml(tokens.join(' '))}">${escapeHtml(tokens[0])} … ${escapeHtml(tokens.at(-1))}</span>`
-            : `<span class="spf-token">${escapeHtml(tokens[0])}</span>`;
+            ? `<span class="spf-token" title="${escapeHtml(tokens.join(' '))}" data-copy="${escapeHtml(tokens.join(' '))}">${breakable(tokens[0])} … ${breakable(tokens.at(-1))}</span>`
+            : `<span class="spf-token">${breakable(tokens[0])}</span>`;
         return `<tr class="${outcome === 'matched' ? 'counts' : ''}">
             <td class="spf-rule-mark">${outcome === 'matched' ? copiedIcon : outcome === 'no-match' ? '<span aria-label="No match">×</span>' : ''}</td>
-            <th scope="row">${escapeHtml(label)}${qualifier}</th>
+            <th scope="row">${breakable(label)}${qualifier}</th>
             <td>${tokenCell}</td>
             <td>${detail}</td>
         </tr>`;
