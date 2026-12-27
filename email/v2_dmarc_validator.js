@@ -17,6 +17,8 @@
       this.spfAlignment = 'unavailable';
       this.dkimAlignment = 'unavailable';
       this.error = null;
+      // Parts of the record receivers skip, and what that means, in words.
+      this.problems = [];
       this.fetchedDomain = null;
       this.spfAuthDomain = null;
       this.spfFromHeaders = false;
@@ -70,12 +72,23 @@
           const records = answers.map(rawDns => ({ rawDns, record: dns.txt(rawDns) }))
             .filter(({ record }) => /^[ \t]*v[ \t]*=[ \t]*DMARC1[ \t]*(?:;|$)/.test(record));
           if (records.length !== 1) return null;
-          const { tags, error } = dns.parseTags(records[0].record);
-          if (error) return null;
-          return { ...records[0], tags, fetchedDomain: domain, dnsCommand: 'dig TXT ' + name };
+          // Only a wrong version discards the record. Receivers skip any other part they can't read (RFC 9989, section 4.8).
+          const { tags, ignored } = dns.parseTags(records[0].record);
+          const problems = ignored.length ? ['Receivers skip these parts of the record, which are malformed or repeated: ' + ignored.join('; ')] : [];
+          return { ...records[0], tags, problems, fetchedDomain: domain, dnsCommand: 'dig TXT ' + name };
         })());
       }
       return cache.get(domain);
+    }
+
+    // Why a published record doesn't count, when that's the reason no policy was found.
+    unusableRecord(log) {
+      for (const { name, records } of log) {
+        const found = (records || []).map(dns.txt).filter(record => /^\W*v\s*=\s*dmarc/i.test(record));
+        if (found.length > 1) return `${name} has ${found.length} DMARC records, so receivers ignore all of them`;
+        if (found.length) return `The record at ${name} doesn't start with "v=DMARC1;", so receivers ignore it`;
+      }
+      return null;
     }
 
     async treeWalk(domain, cache) {
@@ -198,6 +211,7 @@
         cache.purpose = 'organization';
         if (!record) {
           dto.dnsCommand = 'dig TXT _dmarc.' + dto.domain;
+          dto.error = this.unusableRecord(cache.log || []);
           return dto;
         }
         Object.assign(dto, record);
@@ -211,6 +225,7 @@
             dto.error = 'The DMARC record has no valid policy';
             return dto;
           }
+          dto.problems = [...dto.problems, 'The policy (p, sp or np) is missing or invalid, so receivers treat it as p=none'];
         }
         const alignment = async (domains, mode, otherResult) => {
           let dnsError = false;

@@ -53,6 +53,15 @@
     return number;
   }
 
+  // The domain in a rule may hold macros, and must end in one or in a real-looking top label. That catches the common
+  // mistake a:192.0.2.1 (it should be ip4:), which receivers answer with PermError (RFC 7208 sections 7.1 and 12).
+  const macroText = /^(?:%\{[slodiphv](?:[1-9]\d*)?r?[-.+,/_=]*\}|%[%_-]|[\x21-\x24\x26-\x7e])*$/i;
+  const domainEnd = /(?:%\{[^}]+\}|%[%_-]|\.(?=[a-z\d-]*[a-z-])[a-z\d](?:[a-z\d-]*[a-z\d])?\.?)$/i;
+
+  function requireDomainSpec(spec, token) {
+    if (!macroText.test(spec) || !domainEnd.test(spec)) throw new SpfError('PermError', 'Invalid domain in SPF rule ' + token);
+  }
+
   function parsePolicy(record) {
     const terms = [];
     const modifiers = new Map();
@@ -60,9 +69,13 @@
       const modifier = token.match(/^([a-z][a-z0-9_.-]*)=(.*)$/i);
       if (modifier) {
         const name = modifier[1].toLowerCase();
-        if (name !== 'redirect' && name !== 'exp') continue;
+        if (name !== 'redirect' && name !== 'exp') {
+          if (!macroText.test(modifier[2])) throw new SpfError('PermError', 'Invalid SPF modifier ' + token);
+          continue;
+        }
         if (!modifier[2]) throw new SpfError('PermError', 'SPF ' + name + ' modifier names no domain');
         if (modifiers.has(name)) throw new SpfError('PermError', 'Duplicate SPF modifier');
+        requireDomainSpec(modifier[2], token);
         modifiers.set(name, modifier[2]);
         continue;
       }
@@ -79,12 +92,14 @@
       }
       const dnsAddress = mechanism.match(/^(a|mx)(?::((?:%\{[^}]+\}|%(?!\{)|[^/%])+))?(?:\/(\d+))?(?:\/\/(\d+))?$/i);
       if (dnsAddress) {
+        if (dnsAddress[2]) requireDomainSpec(dnsAddress[2], token);
         terms.push({ token, qualifier, type: dnsAddress[1].toLowerCase(), target: dnsAddress[2],
           ipv4Prefix: prefixLength(dnsAddress[3], 32), ipv6Prefix: prefixLength(dnsAddress[4], 128) });
         continue;
       }
       const domainMechanism = mechanism.match(/^(include|exists|ptr):(.+)$/i);
       if (domainMechanism) {
+        requireDomainSpec(domainMechanism[2], token);
         terms.push({ token, qualifier, type: domainMechanism[1].toLowerCase(), target: domainMechanism[2] });
         continue;
       }

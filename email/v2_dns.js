@@ -89,6 +89,7 @@
 
   function parseTags(value) {
     const tags = Object.create(null);
+    const ignored = [];
     let error = null;
     const parts = value.split(';');
     if (!parts.at(-1).trim()) parts.pop();
@@ -96,11 +97,12 @@
       const match = part.match(/^[ \t\r\n]*([a-zA-Z][a-zA-Z0-9_]*)[ \t\r\n]*=([\s\S]*)$/);
       if (!match || Object.hasOwn(tags, match[1])) {
         error = 'Invalid or duplicate tag';
+        if (part.trim()) ignored.push(part.trim());
         continue;
       }
       tags[match[1]] = match[2].replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
     }
-    return { tags, error };
+    return { tags, error, ignored };
   }
 
   return { lookup, exists, clearCache, normalizeName, mailboxDomain, txt, parseTags };

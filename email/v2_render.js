@@ -4200,7 +4200,7 @@ function addressList(value) {
 
 function dmarcPolicyRows(dto) {
     const tags = dto.tags;
-    const action = value => policyActions[(value || '').toLowerCase()] || value;
+    const action = value => value && (policyActions[value.toLowerCase()] || 'Take no action, because this policy is invalid');
     const mode = value => (value || 'r').toLowerCase() === 's' ? 'strict (exact domain)' : 'relaxed (same organization)';
     const subdomainApplies = dto.fetchedDomain && dto.fetchedDomain !== dto.domain;
     const applies = '<span class="policy-applies">applies to this domain</span>';
@@ -4273,6 +4273,7 @@ function displayDmarc(dmarcDto) {
             <h4>Policy for ${escapeHtml(policyDomain)}</h4>
             ${dto.fetchedDomain && dto.fetchedDomain !== dto.domain
                 ? `<p class="note"><code>${escapeHtml(dto.domain)}</code> has no record of its own, so the policy of its organization domain applies.</p>` : ''}
+            ${(dto.problems || []).map(problem => `<p class="note">${escapeHtml(problem)}.</p>`).join('')}
             <dl class="dmarc-policy">${dmarcPolicyRows(dto)}</dl>` : ''}
 
             ${dto.dnsCommand ? `

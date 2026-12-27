@@ -200,9 +200,10 @@
     let invalidPhrase = false;
     const addMailbox = () => {
       if (angleStart >= 0 && (angleEnd < 0 || part.slice(angleEnd + 1).trim())) return false;
-      const address = (angleStart < 0 ? part : part.slice(angleStart + 1, angleEnd)).trim();
+      const address = (angleStart < 0 ? part : part.slice(angleStart + 1, angleEnd)).trim()
+        .replace(/^(?:@[^\s@,:<>"]+,?)+:/, ''); // an old-style route: <@relay.example:user@example.com>
       const match = address.match(/^("(?:[^"\\\r\n]|\\[^\r\n])*"|[^\s"@(),:;<>\[\]\\]+)[ \t]*@[ \t]*([^\s@]+)$/u);
-      if (!match || (!match[1].startsWith('"') && /(?:^\.|\.\.|\.$)/.test(match[1]))) return false;
+      if (!match) return false;
       const domain = dns.mailboxDomain(match[2]);
       if (!domain) return false;
       entries.push({ localPart: match[1], domain, address: match[1] + '@' + domain });
@@ -241,14 +242,23 @@
           angleEnd = part.length;
         }
         if (char === ',' && (angleStart < 0 || angleEnd >= 0)) {
-          if (!addMailbox()) return [];
-          continue;
+          // Lists may have empty entries. Text with no address in it is a name with a comma that should have been quoted
+          // (Smith, John <john@example.com>).
+          if (!part.trim()) {
+            part = '';
+            continue;
+          }
+          if (angleStart >= 0 || part.includes('@')) {
+            if (!addMailbox()) return [];
+            continue;
+          }
         }
       }
       if (!comments) part += char;
     }
 
-    return !quoted && !comments && !escaped && addMailbox() ? entries : [];
+    if (quoted || comments || escaped) return [];
+    return (!part.trim() && entries.length) || addMailbox() ? entries : [];
   }
 
   const EmailAddress = { getHeader, parseMailboxes };
@@ -475,11 +485,11 @@
       const [service = null, version = null] = named ? clauses[0].text.split(/\s+/) : [];
       const results = [];
       for (const clause of named ? clauses.slice(1) : clauses) {
-        const match = clause.text.match(/^([a-z0-9_.-]+)(?:\/\d+)?\s*=\s*([a-z0-9_-]+)\s*(.*)$/i);
+        const match = clause.text.match(/^([a-z0-9_.-]+)(?:\s*\/\s*\d+)?\s*=\s*([a-z0-9_-]+)\s*(.*)$/i);
         if (!match) continue;
         const props = {};
-        for (const [, key, raw] of match[3].matchAll(/([a-z0-9_.-]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^\s;]+)/gi)) {
-          props[key.toLowerCase()] = raw.replace(/^"|"$/g, '');
+        for (const [, key, raw] of match[3].matchAll(/([a-z0-9_.-]+)\s*=\s*("(?:[^"\\]|\\.)*"(?:@[^\s;]+)?|[^\s;]+)/gi)) {
+          props[key.toLowerCase()] = raw.replace(/^"(.*)"$/, '$1');
         }
         results.push({ method: match[1].toLowerCase(), result: match[2].toLowerCase(), props, comment: clause.comment || null,
           raw: clause.text + (clause.comment ? ' (' + clause.comment + ')' : '') });
