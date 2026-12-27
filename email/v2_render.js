@@ -31,8 +31,12 @@ function verdictClass(result) {
     return 'status-pending';
 }
 
+// One way to write dates and times everywhere, in the reader's language and time zone.
+const formatDateTime = time => new Date(time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+const formatDay = time => new Date(time).toLocaleDateString([], { dateStyle: 'medium' });
+
 function formatUnixTime(seconds) {
-    return new Date(parseInt(seconds, 10) * 1000).toLocaleString();
+    return formatDateTime(parseInt(seconds, 10) * 1000);
 }
 
 function verdictLabel(result) {
@@ -235,7 +239,13 @@ const allThemes = [
 ];
 
 const themeMenuButton = document.getElementById('theme-menu-btn');
-const themeSwatch = themeMenuButton.querySelector('.theme-swatch');
+// The button's icon is the mode in use: moon, half and half, or sun.
+const themeIcon = themeMenuButton.querySelector('.theme-icon');
+const themeIcons = {
+    dark: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>',
+    system: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
+    light: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2m0 15v2M2.5 12h2m15 0h2M5.3 5.3l1.4 1.4m10.6 10.6 1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'
+};
 const themeModes = [['dark', 'Dark'], ['system', 'System'], ['light', 'Light']];
 const themeKinds = { dark: { label: 'When dark', shown: 5 }, light: { label: 'When light', shown: 4 } };
 const themeCheckIcon = '<svg class="theme-check" width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
@@ -393,16 +403,8 @@ function statusIcon(kind, size = 16) {
         <path class="status-icon-mark${ring ? ' on-ring' : ''}" d="${mark}"/></svg>`;
 }
 
-function plusMinusIcon(circled = false) {
-    return `<svg class="disclosure-icon" aria-hidden="true" focusable="false" width="24" height="24"
-        viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        ${circled ? '<circle cx="12" cy="12" r="10"/>' : ''}
-        <path d="${circled ? 'M8 12h8' : 'M5 12h14'}"/>
-        <path class="disclosure-plus" d="${circled ? 'M12 8v8' : 'M12 5v14'}"/>
-    </svg>`;
-}
-
-const detailDisclosureIcon = plusMinusIcon();
+const detailDisclosureIcon = `<svg class="disclosure-icon" aria-hidden="true" focusable="false" width="16" height="16"
+    viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`;
 
 // Label and value rows inside a foldable panel, split by hairlines; each value copies on click.
 // A row is { label, value } or { label, html, copy }; tag sets the label as a tag name, code keeps line breaks.
@@ -542,7 +544,7 @@ function applyTheme() {
     const type = mode === 'system' ? (darkSystem.matches ? 'dark' : 'light') : mode;
     const theme = allThemes.find(entry => entry.id === themeChoice[type]);
     document.body.className = theme.id;
-    themeSwatch.dataset.theme = theme.id;
+    themeIcon.innerHTML = themeIcons[mode];
     themeMenuButton.title = `Theme: ${theme.title}${mode === 'system' ? ', following the system' : ''}`;
     for (const button of themeSelector.querySelectorAll('.theme-mode')) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
     for (const button of themeSelector.querySelectorAll('.theme-btn')) {
@@ -784,7 +786,6 @@ for (const id of Object.keys(sectionLabels)) {
 // The menu above the results: every section, with its mark when there is a result.
 const sectionNav = document.querySelector('.section-nav');
 sectionNav.innerHTML = `<a href="#section-summary">Summary</a>${Object.entries(sectionLabels).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}`;
-
 // Marks the section being read: the last one whose top has passed the menu.
 function markCurrentSection() {
     if (resultsDiv.classList.contains('hidden')) return;
@@ -1596,7 +1597,7 @@ function displaySummary() {
     const sentFlags = flagsFor('sent');
     const sentHtml = !date ? '<span class="summary-fact-more">Unknown</span>'
         : Number.isNaN(sentAt) ? `<span class="mono summary-addr${sentFlags.length ? ` summary-flagged is-${worst(sentFlags)}` : ''}">${escapeHtml(date)}</span>`
-        : escapeHtml(new Date(sentAt).toLocaleString());
+        : escapeHtml(formatDateTime(sentAt));
     // Said once: in the reasons at the top when there are any, else on its own row.
     const replyFlags = !showReplyTo || (replyElsewhere && reasons.length) ? [] : replyElsewhere
         ? [{ level: 'warn', short: `Replies go to ${replyMailbox.domain}, not the From domain` }]
@@ -1674,7 +1675,7 @@ async function buildReport() {
     if (services.length) lines.push(`Sent via: ${services.map(service => `${service.name} (${serviceEvidence(service).short.replace(/…$/, '')})`).join(', ')}`);
     lines.push(`To:       ${header('To') || 'Unknown'}`);
     if (header('Reply-To')) lines.push(`Reply-To: ${header('Reply-To')}`);
-    lines.push(`Sent:     ${Number.isNaN(sentAt) ? header('Date') || 'Unknown' : new Date(sentAt).toLocaleString()}`);
+    lines.push(`Sent:     ${Number.isNaN(sentAt) ? header('Date') || 'Unknown' : formatDateTime(sentAt)}`);
     if (email.headersOnly) lines.push('', 'Only headers were provided; checks that need the body were skipped.');
     const glance = summaryState.glance || glanceStatus();
     lines.push('', `Overall: ${glance.label}`, ...glance.reasons.map(reason => `  - ${reason.text}`));
@@ -1712,7 +1713,7 @@ async function buildReport() {
             lines.push('', `Sending network: ${normalizeIp(entry.ip)}${name ? ` - ${name}${owner.asn ? ' (AS' + owner.asn + ')' : ''}` : ''}`);
         }
     }
-    lines.push('', `Checked ${new Date().toLocaleString()} with Email Inspector; ${network.example ? 'an example email with made-up DNS answers' : 'DNS records as published at that time'}.`);
+    lines.push('', `Checked ${formatDateTime(Date.now())} with Email Inspector; ${network.example ? 'an example email with made-up DNS answers' : 'DNS records as published at that time'}.`);
     return lines.join('\n');
 }
 
@@ -1983,7 +1984,7 @@ function displayContent(email) {
         ${mismatches.length ? `<div class="notice">${mismatches.length === 1 ? 'A link shows' : `${mismatches.length} links show`} one domain but go${mismatches.length === 1 ? 'es' : ''} to another. That's a common phishing trick; check before clicking.</div>` : ''}
         <dl class="facts content-facts">
             <div><dt>Body</dt><dd>${escapeHtml(formats.replace(/^./, letter => letter.toUpperCase()))}</dd><dd class="fact-note">${leaves.length} ${leaves.length === 1 ? 'part' : 'parts'}</dd></div>
-            <div><dt>Links</dt><dd>${webLinks ? `${webLinks} to ${groups.length} ${groups.length === 1 ? 'domain' : 'domains'}` : 'None'}</dd>${other.length ? `<dd class="fact-note">${other.length} email or phone links</dd>` : ''}</div>
+            <div><dt>Links</dt><dd>${webLinks ? `${webLinks} to ${groups.length === 1 ? escapeHtml(groups[0].domain) : `${groups.length} domains`}` : 'None'}</dd>${other.length ? `<dd class="fact-note">${other.length} email or phone links</dd>` : ''}</div>
             <div><dt>Remote images</dt><dd>${remote.length || 'None'}</dd>${remote.length ? `<dd class="fact-note">Loading them tells the sender you opened it${pixels ? ` · ${pixels} tracking pixel${pixels === 1 ? '' : 's'}` : ''}</dd>` : ''}</div>
             <div><dt>Attachments</dt><dd>${attachments.length || 'None'}</dd></div>
         </dl>
@@ -2097,7 +2098,7 @@ function domainWalkthrough(ctx) {
             <span class="explain-arrow" aria-hidden="true">→</span><span class="explain-answer">${date ? `registered <code>${escapeHtml(registration.registered)}</code>${registration.registrar ? `, registrar <code>${escapeHtml(registration.registrar)}</code>` : ''}${registration.expires ? `, expires <code>${escapeHtml(registration.expires)}</code>` : ''}`
             : registration.status ? `<span class="explain-muted">HTTP ${registration.status}${registration.status === 404 ? ': no such registration' : ''}</span>`
             : `<span class="explain-muted">${escapeHtml(registration.error || 'No answer')}</span>`}</span></li></ul>
-        <p>${date ? `Registered ${escapeHtml(ageText(date))}, on ${escapeHtml(date.toLocaleDateString())}. ${days < 30 ? 'Under 30 days old: red in the Domain panel, amber in the overall status.' : days < 180 ? 'Under six months old: a warning sign.' : 'Old enough not to be a warning sign.'}`
+        <p>${date ? `Registered ${escapeHtml(ageText(date))}, on ${escapeHtml(formatDay(date))}. ${days < 30 ? 'Under 30 days old: red in the Domain panel, amber in the overall status.' : days < 180 ? 'Under six months old: a warning sign.' : 'Old enough not to be a warning sign.'}`
             : ctx.exists === false && registered === domain ? `Nobody has registered ${code(domain)}.` : 'The registration date is unknown, so the domain\'s age isn\'t judged.'}</p>`));
 
     const bimiQuestions = [...pick('TXT', 'default._bimi.' + domain), ...(org !== domain ? pick('TXT', 'default._bimi.' + org) : [])];
@@ -2199,7 +2200,7 @@ async function displayDomain(email, run) {
             summaryState.domainSignals.push({ level: 'ok', text: `${registered} was registered ${ageText(date)}` });
         }
         rows.push(domainRow('Registered', days < 30 ? 'status-fail' : days < 180 ? 'status-pending' : 'status-pass', ageText(date),
-            `<code>${escapeHtml(registered)}</code> on ${escapeHtml(date.toLocaleDateString())}${registration.registrar ? ` · ${escapeHtml(registration.registrar)}` : ''}`
+            `<code>${escapeHtml(registered)}</code> on ${escapeHtml(formatDay(date))}${registration.registrar ? ` · ${escapeHtml(registration.registrar)}` : ''}`
             + (days < 180 ? checkNote('Newly registered domains are often used for phishing') : '')));
     } else {
         summaryState.domainSignals.push({ level: 'info', text: `${registered}'s registration date is unknown: the registry didn't answer` });
@@ -2254,7 +2255,7 @@ async function displayDomain(email, run) {
         .map(([name, type]) => askAgain(name, type)));
     if (run !== latestRun) return;
     domainOutput.innerHTML = explainHost('Domain view', `
-        <p class="domain-intro">Checks for <code>${escapeHtml(domain)}</code>${org !== domain ? `, part of <code>${escapeHtml(org)}</code>` : ''}. SPF, DKIM and DMARC have their own sections.</p>
+        <p class="domain-intro">The From domain is <code>${escapeHtml(domain)}</code>${org !== domain ? `, part of <code>${escapeHtml(org)}</code>` : ''}.</p>
         <table class="content-table domain-checks"><tbody>${rows.join('')}</tbody></table>`,
         domainWalkthrough({ domain, org, registered, tldKnown: true, questions, mx, exists, unreachable, registration, bimi, stsRecord, tlsRecord }));
     selectExplainView(domainOutput.firstElementChild);
@@ -2302,7 +2303,7 @@ function arcVerdict(result) {
     const sealers = [...new Set(sets.map(set => set.sealer).filter(Boolean))].map(name => `<code>${escapeHtml(name)}</code>`).join(', ');
     const sealsOk = sets.length && sets.every(set => set.seal.valid === true);
     switch (result.status) {
-        case 'none': return 'No ARC headers. Forwarding services and mailing lists add them, and so do some providers, such as Gmail, when mail arrives.';
+        case 'none': return 'Forwarding services and mailing lists add ARC headers, and so do some providers, such as Gmail, when mail arrives. This email has none.';
         case 'pass': return sets.length === 1
             ? `${sealers} sealed the authentication results it recorded, and the seal verifies, so those results haven't been altered since.`
             : `All ${sets.length} seals verify (${sealers}), so the results each server recorded haven't been altered since.`;
@@ -2529,7 +2530,7 @@ function headerLocalTime(field) {
     const text = field.key === 'date' || field.key === 'resent-date' ? field.value
         : field.key === 'received' || field.key === 'x-received' ? field.value.slice(field.value.lastIndexOf(';') + 1) : null;
     const time = text ? parseMailDate(text) : NaN;
-    return Number.isNaN(time) ? null : new Date(time).toLocaleString();
+    return Number.isNaN(time) ? null : formatDateTime(time);
 }
 
 function headerRow(field, { coverage, issues, query, hop, unused }) {
@@ -2859,7 +2860,7 @@ function stepNote(step, route) {
 function hopTime(step, route) {
     if (step.source === 'Reported') return '';
     if (!step.timestamp) return 'No date';
-    const options = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
+    const options = { hour: 'numeric', minute: '2-digit', second: '2-digit' };
     return route.multiDay ? new Date(step.timestamp).toLocaleString([], { month: 'short', day: 'numeric', ...options })
         : new Date(step.timestamp).toLocaleTimeString([], options);
 }
@@ -3031,7 +3032,7 @@ function renderMapDetail(route) {
     // A third element marks a value that is already HTML.
     const network = ownerSlot(step.ip);
     const fields = (reported ? [['Named by', step.reportedBy], ['IP', ip], ['Network', network, true], ['HELO', step.helo]] : [
-        ['Received', step.timestamp ? new Date(step.timestamp).toLocaleString() : 'No readable date'],
+        ['Received', step.timestamp ? formatDateTime(step.timestamp) : 'No readable date'],
         ['Gap', step.delay !== null ? formatDuration(step.delay) + (step.firstRecorded ? ' after the Date header' : '') : step.firstRecorded ? 'First step' : 'Unknown'],
         ['From', step.from], ['IP', ip], ['Network', network, true], ['HELO', step.helo], ['Protocol', step.protocol],
         ['TLS', step.tls && step.tls + (step.cipher ? ', ' + step.cipher : '')],
@@ -3224,7 +3225,7 @@ resultsDiv.addEventListener('keydown', event => {
 
 function displayDkim(dkimList) {
     if (!dkimList || dkimList.length === 0) {
-        dkimOutput.innerHTML = '<p class="note">No DKIM signatures found.</p>';
+        dkimOutput.innerHTML = '<p class="note">The sender didn\'t sign this email, so DKIM can\'t confirm who sent it.</p>';
         return;
     }
     dkimOutput.innerHTML = dkimList.map((dkim, index) => `

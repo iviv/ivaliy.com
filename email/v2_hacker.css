@@ -258,6 +258,7 @@ html.hacker-mode #section-summary:has(.verdict.is-fail) { --aura: var(--fail-col
 html.hacker-mode #section-summary:has(.verdict.is-neutral) { --aura: #6f9d84; }
 
 html.hacker-mode #section-summary {
+    position: relative;
     --hud: var(--aura);
     border-color: color-mix(in srgb, var(--aura) 30%, transparent);
 }
@@ -551,3 +552,17 @@ html.hacker-mode.hacker-powerup .section-list { animation-delay: 0.1s; }
     .hacker-status :is(.hs-net, .hs-clock, .hs-where) { display: none; }
     html.hacker-mode h1::before { content: '> '; }
 }
+
+/* The page has no cards, so these glowing panels need room around the text. */
+html.hacker-mode :is(#section-summary, .section-list) { padding: 2px 14px; margin-inline: -14px; }
+
+@media (min-width: 900px) {
+    html.hacker-mode #section-summary .explain-tabs { top: 18px; right: 14px; }
+}
+
+@media (max-width: 640px) {
+    html.hacker-mode :is(#section-summary, .section-list) { padding-inline: 10px; margin-inline: -10px; }
+}
+
+/* Results inside a sentence are colored words, not badges. */
+html.hacker-mode .dmarc-reported > [class^="status-"] { border: 0; background: none; box-shadow: none; animation: none; text-transform: none; letter-spacing: 0; }

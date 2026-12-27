@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Emails are untrusted: only this page's own scripts may run, whatever a message contains. Lookups go to Cloudflare DNS and to
      whichever registry RDAP redirects to; brand logos can be on any https host. "file:" keeps a local copy of the page working. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src https: data:; connect-src https:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src https: data:; font-src 'self' file:; connect-src https:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Email Inspector</title>
-<link rel="stylesheet" href="v2_style.css?v=d5c12cea">
-<link rel="stylesheet" href="v2_hacker.css?v=367b2a77">
+<link rel="stylesheet" href="v2_style.css?v=fff1205a">
+<link rel="stylesheet" href="v2_hacker.css?v=b18154a0">
 </head>
 <body class="theme-auto">
     <header class="page-header">
@@ -36,7 +36,7 @@
         </div>
         <div class="theme-menu">
             <button type="button" id="theme-menu-btn" aria-label="Theme" class="btn btn-secondary theme-menu-btn" aria-controls="theme-selector" aria-expanded="false" aria-haspopup="true">
-                <span class="theme-swatch" aria-hidden="true"></span>
+                <svg class="theme-icon" width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg>
                 <span>Theme</span>
             </button>
             <div id="theme-selector" class="theme-panel hidden" role="group" aria-label="Color theme"></div>
@@ -91,7 +91,7 @@
                 <span class="loaded-icon" aria-hidden="true"></span>
                 <span class="loaded-text"><span class="loaded-name"></span> <span class="loaded-meta"></span></span>
                 <button type="button" id="copy-report" class="btn btn-secondary report-btn" title="Copy a plain-text report of these results" aria-label="Copy report"></button>
-                <button type="button" id="check-another" class="btn btn-primary">Check another</button>
+                <button type="button" id="check-another" class="btn btn-secondary">Check another</button>
             </div>
             <nav class="section-nav" aria-label="Sections"></nav>
             <section class="section" id="section-summary" aria-label="Summary">
@@ -161,7 +161,7 @@
 <script src="v2_spf_validator.js?v=e50b669a"></script>
 <script src="v2_dmarc_validator.js?v=ba0d9ccc"></script>
 <script src="v2_examples.js?v=d89c689a"></script>
-<script src="v2_render.js?v=f450dfb2"></script>
+<script src="v2_render.js?v=abc6168c"></script>
 <script src="v2_hacker.js?v=d5e98904"></script>
 </body>
 </html>
