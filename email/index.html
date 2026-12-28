@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src https: data:; font-src 'self' file:; connect-src https:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Email Inspector</title>
-<link rel="stylesheet" href="v2_style.css?v=8d29dbec">
+<link rel="stylesheet" href="v2_style.css?v=bd33327b">
 <link rel="stylesheet" href="v2_hacker.css?v=b18154a0">
 </head>
 <body class="theme-auto">
@@ -98,44 +98,40 @@
                 <div id="summary-glance" class="verdict"></div>
                 <div id="summary-output"></div>
             </section>
-            <div id="group-flagged" class="section-group hidden">
-                <h2>Worth a look</h2>
-                <div class="section-list"></div>
-            </div>
-            <div id="group-rest" class="section-group">
-                <h2>Details</h2>
+            <div class="section-group">
+                <h2><span>The checks behind it</span><button type="button" class="open-all">Open all</button></h2>
                 <div class="section-list">
                     <section class="section" id="section-content">
-                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="content-output" aria-expanded="true"></button></h3>
-                        <div id="content-output" class="section-body"></div>
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="content-output" aria-expanded="false"></button></h3>
+                        <div id="content-output" class="section-body hidden"></div>
                     </section>
                     <section class="section" id="section-dmarc">
-                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="dmarc-output" aria-expanded="true"></button></h3>
-                        <div id="dmarc-output" class="section-body"></div>
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="dmarc-output" aria-expanded="false"></button></h3>
+                        <div id="dmarc-output" class="section-body hidden"></div>
                     </section>
                     <section class="section" id="section-spf">
-                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="spf-output" aria-expanded="true"></button></h3>
-                        <div id="spf-output" class="section-body"></div>
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="spf-output" aria-expanded="false"></button></h3>
+                        <div id="spf-output" class="section-body hidden"></div>
                     </section>
                     <section class="section" id="section-dkim">
-                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="dkim-output" aria-expanded="true"></button></h3>
-                        <div id="dkim-output" class="section-body"></div>
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="dkim-output" aria-expanded="false"></button></h3>
+                        <div id="dkim-output" class="section-body hidden"></div>
                     </section>
                     <section class="section" id="section-relay">
-                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="relay-output" aria-expanded="true"></button></h3>
-                        <div id="relay-output" class="section-body"></div>
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="relay-output" aria-expanded="false"></button></h3>
+                        <div id="relay-output" class="section-body hidden"></div>
                     </section>
                     <section class="section" id="section-arc">
-                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="arc-output" aria-expanded="true"></button></h3>
-                        <div id="arc-output" class="section-body"></div>
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="arc-output" aria-expanded="false"></button></h3>
+                        <div id="arc-output" class="section-body hidden"></div>
                     </section>
                     <section class="section" id="section-domain">
-                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="domain-output" aria-expanded="true"></button></h3>
-                        <div id="domain-output" class="section-body"></div>
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="domain-output" aria-expanded="false"></button></h3>
+                        <div id="domain-output" class="section-body hidden"></div>
                     </section>
                     <section class="section" id="section-headers">
-                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="headers-panel" aria-expanded="true"></button></h3>
-                        <div id="headers-panel" class="section-body">
+                        <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="headers-panel" aria-expanded="false"></button></h3>
+                        <div id="headers-panel" class="section-body hidden">
                             <div class="headers-toolbar">
                                 <div class="relay-tabs headers-views" role="group" aria-label="Arrange headers">
                                     <button type="button" class="relay-tab" data-view="order" aria-pressed="true" title="As they appear in the message, newest first">In order</button>
@@ -160,8 +156,8 @@
 <script src="v2_dkim_validator.js?v=efe05cb4"></script>
 <script src="v2_spf_validator.js?v=e50b669a"></script>
 <script src="v2_dmarc_validator.js?v=ba0d9ccc"></script>
-<script src="v2_examples.js?v=d89c689a"></script>
-<script src="v2_render.js?v=20510d28"></script>
+<script src="v2_examples.js?v=9ac22ece"></script>
+<script src="v2_render.js?v=a73a65e4"></script>
 <script src="v2_hacker.js?v=d5e98904"></script>
 </body>
 </html>

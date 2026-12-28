@@ -333,6 +333,7 @@ document.getElementById('check-another').addEventListener('click', () => {
 
 const examples = [
     { id: 'verified', icon: 'pass', title: 'Verified sender', text: 'A shop\'s shipping notice' },
+    { id: 'scam', icon: 'fail', title: 'Scam', text: 'A fake storage warning' },
     { id: 'spoofed', icon: 'fail', title: 'Spoofed sender', text: 'A fake payment demand' },
     { id: 'forwarded', icon: 'alert', title: 'Forwarded mail', text: 'Changed by a mailing list' }
 ];
@@ -579,7 +580,7 @@ document.addEventListener('click', (event) => {
 
 // Every value field copies itself on click (or Enter/Space when focused) and confirms with a toast.
 const copyableSelector = [
-    '.data-card', '.subject-text', '.facts dd.mono', '.relay-details dd', '.route-host', '.route-ip', '.route-embedded', '.route-from', '.dmarc-domain', '.dmarc-address', '.spf-token', '.spf-ptr-name', '.net-owner-name', '.link-url', '.link-domain', '.dkim-domain',
+    '.data-card', '.facts dd.mono', '.relay-details dd', '.route-host', '.route-ip', '.route-embedded', '.route-from', '.dmarc-domain', '.dmarc-address', '.spf-token', '.spf-ptr-name', '.net-owner-name', '.link-url', '.link-domain', '.dkim-domain',
     '.dkim-check-value', '.tech-value', '.detail-value', '.spf-trace-record', '.spf-dns-cmd', '.summary-addr', '.summary-host[data-copy]'
 ].join(', ');
 
@@ -770,8 +771,7 @@ async function processRawEmail(input, run, source = null) {
 // --- Sections: a line with the status and finding, then the details, which fold away ---
 const sectionLabels = { 'section-content': 'Message content', 'section-dmarc': 'DMARC', 'section-spf': 'SPF', 'section-dkim': 'DKIM',
     'section-relay': 'Hops', 'section-arc': 'ARC', 'section-domain': 'Sender domain', 'section-headers': 'Headers' };
-const flaggedGroup = document.getElementById('group-flagged');
-const restGroup = document.getElementById('group-rest');
+const sectionList = document.querySelector('.section-list');
 const sectionState = {};
 // Whether this email's sections have been sorted into groups.
 let sectionsSorted = false;
@@ -786,6 +786,7 @@ for (const id of Object.keys(sectionLabels)) {
 // The menu above the results: every section, with its mark when there is a result.
 const sectionNav = document.querySelector('.section-nav');
 sectionNav.innerHTML = `<a href="#section-summary">Summary</a>${Object.entries(sectionLabels).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}`;
+
 // Marks the section being read: the last one whose top has passed the menu.
 function markCurrentSection() {
     if (resultsDiv.classList.contains('hidden')) return;
@@ -820,10 +821,33 @@ function setSectionOpen(id, open) {
     document.getElementById(toggle.getAttribute('aria-controls')).classList.toggle('hidden', !open);
 }
 
+// Sections start folded, because the notes beside the email already say what they found. "Open all" is remembered.
+let openAll = false;
+try {
+    openAll = localStorage.getItem('emailParserOpenAll') === 'true';
+} catch {
+    // Without storage the page starts folded.
+}
+
 function openSections() {
     sectionsSorted = false;
-    for (const id of Object.keys(sectionLabels)) setSectionOpen(id, true);
+    for (const id of Object.keys(sectionLabels)) setSectionOpen(id, openAll);
 }
+
+const openAllButton = document.querySelector('.open-all');
+const updateOpenAll = () => { openAllButton.textContent = openAll ? 'Close all' : 'Open all'; };
+updateOpenAll();
+
+openAllButton.addEventListener('click', () => {
+    openAll = !openAll;
+    try {
+        localStorage.setItem('emailParserOpenAll', String(openAll));
+    } catch {
+        // The choice lasts until the page closes.
+    }
+    for (const id of Object.keys(sectionLabels)) setSectionOpen(id, openAll);
+    updateOpenAll();
+});
 
 const countOf = (count, one, many = one + 's') => `${count} ${count === 1 ? one : many}`;
 
@@ -833,7 +857,8 @@ function sectionFinding(id) {
     if (state?.result === 'pending') return 'Checking…';
     switch (id) {
         case 'section-content': {
-            const sign = summaryState.contentSignals.find(signal => ['fail', 'warn'].includes(signal.level));
+            const signs = summaryState.contentSignals;
+            const sign = signs.find(signal => signal.level === 'fail') || signs.find(signal => signal.level === 'warn');
             if (sign) return sign.short;
             if (currentEmail.headersOnly) return 'Only headers were given';
             const { links, attachments } = summaryState;
@@ -846,7 +871,7 @@ function sectionFinding(id) {
         case 'section-relay':
             return relayState.finding;
         case 'section-arc':
-            return !state ? '' : { none: 'No ARC headers', pass: 'The chain verifies', fail: 'The chain doesn\'t verify' }[state.result] || verdictLabel(state.result);
+            return !state ? '' : state.result === 'neutral' ? 'Valid, but says nothing about the sender' : { none: 'No ARC headers', pass: 'Valid, but says nothing about the sender', fail: 'The chain doesn\'t verify' }[state.result] || verdictLabel(state.result);
         case 'section-domain':
             return state?.note ? state.note[0].toUpperCase() + state.note.slice(1) : summaryState.domainAge || (network.offline ? 'Not looked up' : '');
         case 'section-headers':
@@ -873,21 +898,20 @@ function renderSections() {
     if (checked || sectionsSorted) sortSections();
 }
 
+const isFlagged = id => ['fail', 'warn'].includes(sectionTone(sectionState[id]?.result));
+
+// Sections with a problem come first, then the rest in their usual order.
 function sortSections() {
-    const flagged = Object.keys(sectionLabels).filter(id => ['fail', 'warn'].includes(sectionTone(sectionState[id]?.result)));
-    const rest = Object.keys(sectionLabels).filter(id => !flagged.includes(id));
-    for (const [group, ids] of [[flaggedGroup, flagged], [restGroup, rest]]) {
-        group.classList.toggle('hidden', !ids.length);
-        const list = group.querySelector('.section-list');
-        if ([...list.children].map(section => section.id).join() === ids.join()) continue;
+    const ids = Object.keys(sectionLabels);
+    const order = [...ids.filter(isFlagged), ...ids.filter(id => !isFlagged(id))];
+    if ([...sectionList.children].map(section => section.id).join() !== order.join()) {
         // Moving a section would drop the keyboard focus inside it.
         const focused = document.activeElement;
-        list.append(...ids.map(id => document.getElementById(id)));
-        if (focused !== document.activeElement && list.contains(focused)) focused.focus({ preventScroll: true });
+        sectionList.append(...order.map(id => document.getElementById(id)));
+        if (focused !== document.activeElement && sectionList.contains(focused)) focused.focus({ preventScroll: true });
     }
-    restGroup.querySelector('h2').textContent = flagged.length ? 'Everything else' : 'Details';
     // The menu lists the sections in the order they're shown.
-    sectionNav.append(...[...flagged, ...rest].map(id => sectionNav.querySelector(`[href="#${id}"]`)));
+    sectionNav.append(...order.map(id => sectionNav.querySelector(`[href="#${id}"]`)));
     markCurrentSection();
     sectionsSorted = true;
 }
@@ -1034,7 +1058,9 @@ function spamSummary(spam) {
 // host: a domain inside the note, shown in monospace and shortened when it's a long generated name.
 function setSummaryCheck(check, result, note, host = null) {
     summaryState.checks[check] = { result, note, host };
-    setSectionStatus('section-' + check, result, note);
+    // A pass for another domain isn't good news about this sender, so it gets no green mark.
+    const elsewhere = check === 'spf' && result === 'pass' && spfElsewhere(summaryState.spfDto);
+    setSectionStatus('section-' + check, elsewhere ? 'neutral' : result, note);
     displaySummary();
 }
 
@@ -1049,10 +1075,19 @@ function dkimSummaryNote(dkimResults) {
     return 'Signature doesn\'t verify';
 }
 
+// SPF can pass for a domain that has nothing to do with the From address, which says nothing about the sender.
+function spfElsewhere(spf) {
+    const from = fromDomainOf(currentEmail);
+    const envelope = (spf?.domain || '').toLowerCase();
+    if (!from || !envelope || envelope === from.toLowerCase()) return false;
+    const org = registrableDomain(envelope);
+    return !org || org !== registrableDomain(from);
+}
+
 function spfSummaryNote(spf) {
     const ip = spf.senderIp ? normalizeIp(spf.senderIp) : 'The sending IP';
     switch (spf.result) {
-        case 'pass': return `${ip} allowed for ${spf.domain}`;
+        case 'pass': return spfElsewhere(spf) ? `Passed for ${spf.domain}, not the From domain` : `${ip} allowed for ${spf.domain}`;
         case 'fail': case 'softfail': return `${ip} not allowed for ${spf.domain}`;
         case 'neutral': return `${spf.domain} takes no position on ${ip}`;
         case 'none': return `No SPF record for ${spf.domain}`;
@@ -1103,7 +1138,7 @@ function signedButChanged(dmarc) {
     const check = (dmarc?.checks || []).find(item => item.kind === 'DKIM' && ['exact', 'relaxed'].includes(item.match) &&
         (item.auth.state === 'body-changed' || (item.auth.state === 'expired' && item.auth.signatureValid)));
     if (!check) return null;
-    return { domain: check.domain, headline: `Signed by ${check.domain}, ${check.auth.state === 'body-changed' ? 'then changed' : 'now expired'}`, short: check.auth.state === 'body-changed' ? 'Signed, but changed after signing' : 'Signature expired', text: check.auth.state === 'body-changed'
+    return { domain: check.domain, expired: check.auth.state !== 'body-changed', headline: `Signed by ${check.domain}, ${check.auth.state === 'body-changed' ? 'then changed' : 'now expired'}`, short: check.auth.state === 'body-changed' ? 'Signed, but changed after signing' : 'Signature expired', text: check.auth.state === 'body-changed'
         ? `${check.domain}'s signature on the headers still verifies; the body changed after signing, as mailing lists do, and Outlook when it saves a message`
         : `${check.domain}'s signature still verifies but has expired` };
 }
@@ -1190,7 +1225,7 @@ function glanceChecks(email) {
     const issues = HeaderInsights.anomalies(fields, { delivery: DeliveryRecords.assess(email) });
     for (const issue of issues) {
         if (issue.kind === 'forged-results') add('fail', 'A results header may be forged', 'section-headers', { label: 'Suspicious' });
-        else if (issue.kind === 'forged-hop') add('fail', 'A Received header was faked to look like the receiving server wrote it', 'section-headers', { label: 'Suspicious' });
+        else if (issue.kind === 'forged-hop') add('fail', 'Part of its delivery history is faked, to look like your provider wrote it', 'section-headers', { label: 'Suspicious' });
         else add('warn', `${issue.indexes.length} ${fields.find(field => field.index === issue.indexes[0])?.name || issue.key} headers, where there should be one`, 'section-headers');
     }
     if (!issues.length) add('ok', 'No forged or repeated headers', 'section-headers');
@@ -1263,39 +1298,44 @@ function glanceStatus() {
     return status('unknown', 'neutral', { none: 'No DMARC policy', temperror: 'Lookup failed' }[result] || 'Not fully checked');
 }
 
-// The status in words, for the banner at the top: a headline, and what stands behind it.
-function verdictText(glance, fromDomain, reported, reasons) {
-    const dmarc = summaryState.dmarcDto?.result;
-    const domain = fromDomain ? escapeHtml(fromDomain) : 'the sender\'s domain';
-    const signs = reasons.length;
-    const [first] = glance.reasons;
-    const incomplete = network.offline || summaryState.checks.dmarc?.result === 'temperror';
-    const sentence = summaryVerdict(fromDomain, reported)[1];
-    if (glance.state === 'checking') return ['Checking…', sentence];
-    if (glance.state === 'pass') {
-        return [`Verified: ${domain} sent this`, `${escapeHtml(summaryState.checks.dmarc.note.replace(/^Passed/, 'DMARC passed'))}. This confirms the sender, not that the content is safe.`];
-    }
-    if (incomplete) return [escapeHtml(glance.label), sentence];
-    if (glance.unproven) {
-        const others = reasons.filter(reason => reason.level === 'warn').length;
-        return [`Not verified as ${domain}`, `Nothing in this email proves that ${domain} sent it.${others ? ` ${others === 1 ? 'Another sign is' : `${numberWord(others)} other signs are`} worth a look.` : ''}`];
-    }
-    if (['fail', 'spam', 'warn'].includes(glance.state)) {
-        const sender = dmarc === 'pass' ? `DMARC confirms that ${domain} sent this, but ` : '';
-        const what = signs > 1 ? `${sender ? numberWord(signs).toLowerCase() : numberWord(signs)} signs are worth a look.` : sender ? 'one sign is worth a look.' : `${escapeHtml(first.text)}.`;
-        return [glance.state === 'warn' && dmarc === 'pass' ? `Sent by ${domain}, with warning signs` : escapeHtml((glance.state === 'warn' && first.headline) || glance.label), sender + what];
-    }
-    return [escapeHtml(glance.label), sentence];
+// Signs that a message misleads its reader, as opposed to one that only can't be confirmed.
+function misleadingSigns(reasons) {
+    return reasons.filter(reason => ['links', 'attachments'].includes(reason.row) || reason.mark === 'name' || reason.replies);
 }
 
-const numberWord = number => ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'][number] ?? String(number);
+// The status in words, for the banner at the top: what it means for the reader, and what to do.
+function verdictText(glance, fromDomain, reported, reasons) {
+    const dmarc = summaryState.dmarcDto;
+    const domain = fromDomain ? escapeHtml(fromDomain) : 'the sender';
+    const advice = `Don't reply${summaryState.attachments?.length ? ', click its links or open attachments' : ' or click its links'}.`;
+    if (glance.state === 'checking') return ['Checking…', summaryVerdict(fromDomain, reported)[1]];
+    if (glance.state === 'pass') return [`${domain} really sent this`, 'That confirms the sender, not that the content is safe.'];
+    if (glance.unproven) {
+        const misleading = misleadingSigns(reasons).length;
+        const refused = reported.byMethod.dmarc?.result === 'fail' || ['reject', 'quarantine'].includes(String(dmarc?.tags?.p).toLowerCase());
+        return misleading > 1 || (misleading && refused) ? ['Likely a scam', `It says it's from ${domain}, but nothing proves that. ${advice}`]
+            : [`Not proven to be from ${domain}`, 'Check with the sender another way before you act on it.'];
+    }
+    if (glance.state === 'fail') {
+        if (dmarc?.result === 'pass') return [`Sent by ${domain}, but be careful`, advice];
+        return [reasons.length > 1 ? 'Likely a scam' : 'Don\'t trust this email', advice];
+    }
+    if (glance.state === 'spam') return [escapeHtml(glance.label), advice];
+    if (glance.state === 'warn' && !network.offline) {
+        const genuine = signedButChanged(dmarc);
+        if (genuine) return [`Probably from ${escapeHtml(genuine.domain)}`, genuine.expired ? 'Its signature is real but has expired.'
+            : 'Its signature is real, but the message was changed on the way, as mailing lists do.'];
+        return [dmarc?.result === 'pass' ? `Sent by ${domain}, but be careful` : 'Be careful with this email', 'Check the signs below before you act on it.'];
+    }
+    return [escapeHtml(glance.label), summaryVerdict(fromDomain, reported)[1]];
+}
 
 function renderVerdict(glance, fromDomain, reported, reasons) {
     const slot = document.getElementById('summary-glance');
     const [headline, detail] = verdictText(glance, fromDomain, reported, reasons);
+    glance.headline = plainText(headline);
     slot.className = `verdict is-${glance.tone}`;
     slot.innerHTML = `${glanceIcon(glance.state, 36)}<div><h2 class="glance-label">${headline}</h2><p>${detail}</p></div>`;
-    return detail;
 }
 
 // Everything behind the status, worst first. Some checks say more here than in the list the status is decided from:
@@ -1311,15 +1351,8 @@ function verdictReasons(glance, { replyDomain, fromDomain }) {
         const at = list.findLastIndex(reason => reason.level === 'fail');
         list.splice(at + 1, 0, { level: 'fail', section: 'section-spf', text: `The sending server, ${normalizeIp(spf.senderIp)}, isn't allowed to send for ${spf.domain}` });
     }
-    if (replyDomain) list.push({ level: 'warn', section: 'section-summary', text: `Replies go to ${replyDomain}, not the From domain` });
+    if (replyDomain) list.push({ level: 'warn', section: 'section-summary', replies: true, text: `Replies go to ${replyDomain}, not the From domain` });
     return list;
-}
-
-function verdictReasonList(glance, reasons) {
-    if (!reasons.length) return '';
-    return `<ul class="glance-reasons" aria-label="Why: ${escapeHtml(glance.label)}">${reasons.map(reason => `
-        <li>${statusIcon(reason.level === 'fail' || (reason.level === 'spam' && glance.tone === 'fail') ? 'fail' : 'alert')}<span>${escapeHtml(reason.text)}.${
-            reason.section !== 'section-summary' && sectionNames[reason.section] ? ` <a class="glance-link" href="#${reason.section}">${sectionNames[reason.section]}</a>` : ''}</span></li>`).join('')}</ul>`;
 }
 
 // --- The overall status, step by step: every signal, the rule that picks the status, and the delivery record used ---
@@ -1390,7 +1423,10 @@ function summaryWalkthrough(glance) {
         explainStep(2, 'The rule', [], `
             <p>The worst sign decides:</p>
             <ol class="explain-picks explain-rule-list">${rules.map(([id, text]) => `<li${id === applied ? ' class="is-applied"' : ''}>${escapeHtml(text)}${id === applied ? ' <b>← this message</b>' : ''}</li>`).join('')}</ol>
-            <p>So the status is <span class="glance is-${glance.tone}">${glanceIcon(glance.state, 16)}<span class="glance-label">${escapeHtml(glance.label)}</span></span>.</p>`),
+            <p>So the status is <span class="glance is-${glance.tone}">${glanceIcon(glance.state, 16)}<span class="glance-label">${escapeHtml(glance.label)}</span></span>.${glance.headline && glance.headline !== glance.label
+                ? ` In plain words, the headline says "${escapeHtml(glance.headline)}".` : ''}</p>
+            <p>The headline says "Likely a scam" when a red sign such as a fake domain or a forged header comes with at least one more
+            sign, or when nothing proves the sender and the links, attachments, reply address or sender's name also mislead.</p>`),
         explainStep(3, 'Which delivery record was used', [rfcLink(8601, '5'), rfcLink(8601, '7.1'), rfcLink(5321, '4.4')], deliveryExplain(email))
     ];
     return explainWrap('How the overall status at the top was decided: every signal it looked at, what each found, and the rule that picks the status.',
@@ -1423,29 +1459,7 @@ function reportedDetails(reported) {
         <div class="data-card"><div class="data-value" data-copy="Authentication-Results: ${escapeHtml(header.raw)}">${escapeHtml(header.raw)}</div></div>`).join('');
 }
 
-// --- Summary rows: each fact with the warning signs about it, so a sign is shown once, where it applies ---
-const flagIcons = { fail: 'fail', spam: 'fail', warn: 'alert', ok: 'pass' };
 const markTone = level => (level === 'fail' || level === 'spam' ? 'fail' : 'warn');
-
-// A hostname longer than max characters is shortened in the middle, keeping the domain it belongs to whole; the full
-// name is in the tooltip and is what gets copied. block puts it on its own line.
-function hostHtml(host, { block = false, max = 40 } = {}) {
-    const cls = `mono summary-host${block ? ' is-block' : ''}`;
-    const org = registrableDomain(host) || '';
-    const prefix = org && host.length > org.length + 1 ? host.slice(0, -org.length - 1) : '';
-    const budget = max - org.length - 2;
-    if (host.length <= max || !prefix || budget < 1) return `<span class="${cls}">${escapeHtml(host)}</span>`;
-    const head = budget >= 8 ? Math.ceil(budget / 2) : 0;
-    return `<span class="${cls}" title="${escapeHtml(host)}" data-copy="${escapeHtml(host)}">${escapeHtml(prefix.slice(0, head))}…${
-        escapeHtml(prefix.slice(-(budget - head)))}.<b>${escapeHtml(org)}</b></span>`;
-}
-
-function checkNoteHtml(check) {
-    const note = check?.note || 'Checking…';
-    const at = check?.host ? note.indexOf(check.host) : -1;
-    if (at < 0) return escapeHtml(note);
-    return escapeHtml(note.slice(0, at)) + hostHtml(check.host, { block: check.host.length > 32 }) + escapeHtml(note.slice(at + check.host.length));
-}
 
 // Name and address on one line when they fit; otherwise the whole address moves under the name.
 function mailboxHtml(value, mark = {}) {
@@ -1499,77 +1513,34 @@ function servicesHtml(services) {
         + (services.length > 2 ? `<span class="summary-fact-more" title="${escapeHtml(services.slice(2).map(service => service.name).join(', '))}">+${services.length - 2} more</span>` : '');
 }
 
-function serviceFlags(services) {
-    const shown = services.slice(0, 2);
-    const named = (service, text) => shown.length > 1 ? `${service.name}: ${/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text}` : text;
-    return shown.map(service => {
-        const evidence = serviceEvidence(service);
-        return { level: 'note', short: named(service, evidence.short), text: named(service, evidence.text), section: serviceSections[service.best.kind] };
-    });
-}
-
-function factFlags(flags) {
-    if (!flags.length) return '';
-    let previous = null;
-    return `<dd class="summary-fact-flags">${flags.map(flag => {
-        const link = flag.section && flag.section !== previous && flag.section !== 'section-summary' && sectionNames[flag.section]
-            ? `<a class="glance-link" href="#${flag.section}">${sectionNames[flag.section]}</a>` : '';
-        previous = flag.section;
-        const label = flag.short || flag.text;
-        return `<span class="summary-flag is-${flag.level}">${flagIcons[flag.level] ? statusIcon(flagIcons[flag.level], 15) : ''}<span${flag.text && flag.text !== label
-            ? ` title="${escapeHtml(flag.text)}"` : ''}>${escapeHtml(label)}</span>${link}</span>`;
-    }).join('')}</dd>`;
-}
-
-function factRow(label, valueHtml, flags = []) {
-    return `<div class="summary-fact"><dt>${label}</dt><dd class="summary-fact-value">${valueHtml}</dd>${factFlags(flags)}</div>`;
-}
-
-// The checks now, each with the result recorded at delivery, and a note where the two disagree.
-function checkTiles(reported) {
+// Where a check gives another result now than it did at delivery.
+function deliveryNotes(reported) {
     const server = reported.top?.service || null;
     const settled = result => !network.offline && result && !['pending', 'temperror', 'unavailable', 'offline'].includes(result);
     const past = result => result === 'pass' ? 'passed' : ['fail', 'softfail'].includes(result) ? 'failed' : `gave ${verdictLabel(result)}`;
     const present = result => result === 'pass' ? 'passes now' : ['fail', 'softfail'].includes(result) ? 'fails now' : `now gives ${verdictLabel(result)}`;
-    const notes = [];
-    const rows = [['dkim', 'DKIM'], ['spf', 'SPF'], ['dmarc', 'DMARC']].map(([id, label]) => {
-        const now = summaryState.checks[id];
-        const result = now?.result || 'pending';
+    return [['dkim', 'DKIM'], ['spf', 'SPF'], ['dmarc', 'DMARC']].map(([id, label]) => {
+        const result = summaryState.checks[id]?.result;
         const then = reported.byMethod[id];
-        const differs = Boolean(then) && settled(result) && settled(then.result) && verdictClass(result) !== verdictClass(then.result);
-        // A DMARC failure at delivery is already among the reasons for the overall status.
-        if (differs && !(id === 'dmarc' && then.result === 'fail')) {
-            notes.push(`${label} ${past(then.result)} when ${server ? `<code>${escapeHtml(server)}</code>` : 'the receiving server'} received the message, but ${present(result)}.
-                ${id === 'dkim' ? 'Keys in DNS can change after delivery, and saving a message can alter it.' : 'DNS records can change after delivery.'}`);
-        }
-        const thenNote = then?.note && !(now?.note || '').includes(then.note)
-            ? `<span class="summary-then-note">${/\s/.test(then.note) ? escapeHtml(then.note) : hostHtml(then.note, { max: 26 })}</span>` : '';
-        const thenHtml = then
-            ? `<b class="is-${sectionTone(then.result)}">${escapeHtml(verdictLabel(then.result))}</b>${thenNote && `, ${thenNote}`}${differs
-                ? ` <span class="summary-differs">${statusIcon('alert', 14)}Differs</span>` : ''}`
-            : `<span class="summary-then-none">${reported.unconfirmed.length && !reported.top ? 'not confirmed' : 'not recorded'}</span>`;
-        return `
-            <li class="check-tile">
-                <div class="check-tile-head"><a href="#section-${id}" title="Go to the ${label} section">${label}</a>
-                    <span class="${result === 'none' && id === 'dkim' ? 'status-neutral' : verdictClass(result)} summary-pill">${escapeHtml(verdictLabel(result))}</span></div>
-                <div class="check-tile-found">${checkNoteHtml(now)}</div>
-                <div class="check-tile-then">At delivery: ${thenHtml}</div>
-            </li>`;
+        if (!then || !settled(result) || !settled(then.result) || verdictClass(result) === verdictClass(then.result)) return '';
+        // A DMARC failure at delivery is already among the notes beside the email.
+        if (id === 'dmarc' && then.result === 'fail') return '';
+        const unsigned = id === 'dkim' && result === 'none';
+        return `<p class="summary-auth-note">${statusIcon('alert', 15)}<span>${label} ${past(then.result)} when ${server ? `<code>${escapeHtml(server)}</code>` : 'the receiving server'} received the message, but ${unsigned ? 'there is no signature to check here' : present(result)}.
+            ${unsigned ? 'It may have been removed when the message was saved or forwarded.' : id === 'dkim' ? 'Keys in DNS can change after delivery, and saving a message can alter it.' : 'DNS records can change after delivery.'}</span></p>`;
     }).join('');
-    return `
-        <ul class="check-tiles" aria-label="Authentication checks">${rows}</ul>
-        ${notes.map(note => `<p class="summary-auth-note">${statusIcon('alert', 15)}<span>${note}</span></p>`).join('')}`;
 }
 
+// The email as its reader sees it, with a note beside each part that has something to say.
 function displaySummary() {
     const email = currentEmail;
     if (!email) return;
     const reported = summaryState.reported || reportedAtDelivery(email);
-    const subject = firstHeader(email, 'Subject');
+    const { spfDto: spf, dmarcDto: dmarc } = summaryState;
     const from = firstHeader(email, 'From');
-    const to = firstHeader(email, 'To');
     const replyTo = firstHeader(email, 'Reply-To');
     const date = firstHeader(email, 'Date');
+    const subject = firstHeader(email, 'Subject');
     const fromMailboxes = from ? EmailAddress.parseMailboxes(from) : [];
     const fromDomain = fromMailboxes.length === 1 ? fromMailboxes[0].domain : null;
     const replyMailbox = replyTo ? EmailAddress.parseMailboxes(replyTo)[0] : null;
@@ -1579,63 +1550,70 @@ function displaySummary() {
     const glance = glanceStatus();
     summaryState.glance = glance;
     const reasons = verdictReasons(glance, { replyDomain: replyElsewhere ? replyMailbox.domain : null, fromDomain });
-    const banner = renderVerdict(glance, fromDomain, reported, reasons);
-    // A single sign is already spelled out in the banner.
-    const listed = reasons.length === 1 && banner.includes(escapeHtml(reasons[0].text)) ? [] : reasons;
+    renderVerdict(glance, fromDomain, reported, reasons);
     const wasOpen = document.getElementById('summary-reported') && !document.getElementById('summary-reported').classList.contains('hidden');
 
-    // The values that warning signs are about are underlined.
+    // Each sign goes beside the part of the email it's about; one about the message as a whole goes beside the subject.
+    const placeOf = reason => reason.replies ? 'reply' : reason.row === 'attachments' ? 'attachments'
+        : reason.row === 'from' || ['section-dmarc', 'section-spf', 'section-dkim', 'section-domain'].includes(reason.section) ? 'from'
+        : reason.section === 'section-headers' ? 'sent' : reason.section === 'section-content' ? 'message' : 'subject';
+    const signsAt = place => reasons.filter(reason => placeOf(reason) === place);
+    const note = (icon, html, section = null) => `<li>${icon ? statusIcon(icon, 16) : '<span class="marked-dot"></span>'}<span>${html}.${section && section !== 'section-summary' && sectionNames[section]
+        ? ` <a class="glance-link" href="#${section}">${sectionNames[section]}</a>` : ''}</span></li>`;
+    const signNotes = place => signsAt(place).map(reason => note(reason.level === 'fail' || (reason.level === 'spam' && glance.tone === 'fail') ? 'fail' : 'alert',
+        escapeHtml(reason.short === 'Signed, but changed after signing' ? 'Its signature is real, but the message was changed on the way' : reason.text), reason.section)).join('');
+    const worst = signs => signs.length ? markTone(signs[0].level) : null;
+    const flagged = (html, signs, cls = '') => `<span class="${cls}${signs.length ? ` summary-flagged is-${worst(signs)}` : ''}">${html}</span>`;
+    const row = (label, value, notes = '') => `<div class="marked-row"><dt>${label}</dt><dd>${value}</dd>${notes ? `<dd class="marked-notes"><ul>${notes}</ul></dd>` : ''}</div>`;
+
+    const fromSigns = signsAt('from');
+    // With no signs, say what's known about the sender: confirmed, or why it isn't.
+    const fromNotes = signNotes('from') + (fromSigns.length || !dmarc ? ''
+        : dmarc.result === 'pass' ? note('pass', `<b>${escapeHtml(fromDomain || dmarc.domain)}</b> really sent it`, 'section-dmarc')
+        : note('unknown', escapeHtml(summaryState.checks.dmarc?.note || 'The sender couldn\'t be confirmed'), 'section-dmarc'))
+        + (dmarc && dmarc.result !== 'pass' && spf?.result === 'pass' && spfElsewhere(spf)
+            ? note(null, `It was sent from <b>${escapeHtml(registrableDomain(spf.domain) || spf.domain)}</b>`, 'section-spf') : '');
+    const services = sendingServices(email);
+    const serviceNotes = services.slice(0, 2).map(service => {
+        const { short, text } = serviceEvidence(service);
+        return note(null, `<span title="${escapeHtml(text)}">${services.length > 1 ? `${escapeHtml(service.name)}: ` : ''}${escapeHtml(short)}</span>`, serviceSections[service.best.kind]);
+    }).join('');
+
     const links = email.headersOnly ? null : summaryState.links;
     const attachments = email.headersOnly ? [] : summaryState.attachments || [];
-    const flagsFor = row => glance.reasons.filter(reason => reason.row === row);
-    const worst = flags => flags.length ? markTone(flags[0].level) : null;
-    const fromFlags = flagsFor('from');
-    const fromHtml = mailboxHtml(from, {
-        domain: worst(fromFlags.filter(flag => flag.mark === 'domain')), name: worst(fromFlags.filter(flag => flag.mark === 'name'))
-    });
-    const services = sendingServices(email);
-    const sentFlags = flagsFor('sent');
-    const sentHtml = !date ? '<span class="summary-fact-more">Unknown</span>'
-        : Number.isNaN(sentAt) ? `<span class="mono summary-addr${sentFlags.length ? ` summary-flagged is-${worst(sentFlags)}` : ''}">${escapeHtml(date)}</span>`
-        : escapeHtml(formatDateTime(sentAt));
-    // Said once: in the reasons at the top when there are any, else on its own row.
-    const replyFlags = !showReplyTo || (replyElsewhere && reasons.length) ? [] : replyElsewhere
-        ? [{ level: 'warn', short: `Replies go to ${replyMailbox.domain}, not the From domain` }]
-        : [{ level: 'note', short: 'Same domain as From' }];
-    const linkFlags = flagsFor('links');
-    const linksHtml = !links ? '' : !links.count ? '<span class="summary-fact-more">None</span>'
-        : `<span class="mono summary-addr${linkFlags.length ? ` summary-flagged is-${worst(linkFlags)}` : ''}">${escapeHtml(links.host)}</span>`
-            + `<span class="summary-fact-more">${links.domains > 1 ? `+${links.domains - 1} ${links.domains === 2 ? 'domain' : 'domains'} · ` : ''}${links.count} ${links.count === 1 ? 'link' : 'links'}</span>`;
-    const attachmentFlags = flagsFor('attachments');
-    const attachmentsHtml = attachments.length
-        ? `<span class="summary-addr${attachmentFlags.length ? ` summary-flagged is-${worst(attachmentFlags)}` : ''}">${escapeHtml(attachments[0])}</span>`
-            + (attachments.length > 1 ? `<span class="summary-fact-more" title="${escapeHtml(attachments.join(', '))}">+${attachments.length - 1} more</span>` : '') : '';
+    const text = (document.getElementById('content-preview')?.textContent || '').trim().replace(/\n\s*\n\s*/g, '\n\n');
+    const shown = text.length > 420 ? text.slice(0, 420).replace(/\s+\S*$/, '') + '…' : text;
+    const linkSigns = signsAt('message').filter(reason => reason.row === 'links');
+    // Links in the text are marked, not clickable.
+    const body = escapeHtml(shown).replace(/https?:\/\/[^\s<]+/g, url => flagged(url, linkSigns, 'mono'));
+    const linkLine = links?.count ? `<div class="marked-links">${countOf(links.count, 'link')} to ${flagged(escapeHtml(links.host), linkSigns, 'mono')}${
+        links.domains > 1 ? ` and ${countOf(links.domains - 1, 'other domain')}` : ''}</div>` : '';
+    const messageNotes = signNotes('message') || (links ? note('pass', links.count ? 'Nothing suspicious in its links' : 'No links', 'section-content') : '');
+    const attachmentsHtml = attachments.map(name => `<div>${flagged(escapeHtml(name), signsAt('attachments').filter(sign => attachments.length === 1 || sign.text.startsWith(name)))}</div>`);
 
     const logo = bimiStatus();
-    const subjectHtml = `<div class="subject-text" title="${escapeHtml(subject ? decodeMimeWords(subject) : '')}">${escapeHtml(subject ? decodeMimeWords(subject) : '(No subject)')}</div>`;
     const logoNote = logo?.show ? `Brand logo (BIMI) for <code>${escapeHtml(logo.bimi.domain)}</code> · ${summaryState.logoFailed ? 'the image couldn\'t be loaded'
         : logo.bimi.authority ? 'mark certificate published, not verified here' : 'no mark certificate, so Gmail and Apple Mail won\'t show it'}` : '';
     const resultCount = reported.top?.results.length;
     summaryOutput.innerHTML = explainHost('Summary view', `
-        ${verdictReasonList(glance, listed)}
-        ${logo?.show ? `
-        <div class="summary-head">
-            ${summaryState.logoFailed ? '' : '<span class="summary-logo" data-logo-slot></span>'}
-            <div class="summary-head-text">${subjectHtml}<p class="summary-logo-note">${logoNote}</p></div>
-        </div>` : subjectHtml}
-        <dl class="summary-facts">
-            ${factRow('From', fromHtml)}
-            ${services.length ? factRow('Sent via', servicesHtml(services), serviceFlags(services)) : ''}
-            ${factRow('To', mailboxHtml(to))}
-            ${showReplyTo ? factRow('Reply-To', mailboxHtml(replyTo, { domain: replyElsewhere ? 'warn' : null }), replyFlags) : ''}
-            ${factRow('Sent', sentHtml)}
-            ${links ? factRow('Links', linksHtml) : ''}
-            ${attachments.length ? factRow('Attachments', attachmentsHtml) : ''}
+        <dl class="marked">
+            ${row('From', mailboxHtml(from, { domain: worst(fromSigns.filter(sign => sign.mark !== 'name')), name: worst(fromSigns.filter(sign => sign.mark === 'name')) })
+                + (logo?.show ? `<div class="summary-head">${summaryState.logoFailed ? '' : '<span class="summary-logo" data-logo-slot></span>'}<p class="summary-logo-note">${logoNote}</p></div>` : ''), fromNotes)}
+            ${services.length ? row('Sent via', servicesHtml(services), serviceNotes) : ''}
+            ${showReplyTo ? row('Reply-To', mailboxHtml(replyTo, { domain: replyElsewhere ? 'warn' : null }),
+                signNotes('reply') || (replyElsewhere ? note(null, `Replies go to ${escapeHtml(replyMailbox.domain)}, not the From domain`) : note(null, 'Same domain as From'))) : ''}
+            ${row('To', mailboxHtml(firstHeader(email, 'To')))}
+            ${row('Sent', !date ? '<span class="summary-fact-more">Unknown</span>' : Number.isNaN(sentAt) ? flagged(escapeHtml(date), signsAt('sent').filter(sign => sign.row === 'sent'), 'mono')
+                : escapeHtml(formatDateTime(sentAt)), signNotes('sent'))}
+            ${row('Subject', `<b>${escapeHtml(subject ? decodeMimeWords(subject) : '(No subject)')}</b>`, signNotes('subject'))}
+            ${email.headersOnly ? '' : row('Message', `<div class="marked-body">${body || '<span class="summary-fact-more">No readable text</span>'}</div>${linkLine}`, messageNotes)}
+            ${attachments.length ? row(attachments.length === 1 ? 'Attachment' : 'Attachments', attachmentsHtml.slice(0, 5).join('') + (attachments.length > 5 ? `<span class="summary-fact-more">and ${attachments.length - 5} more</span>` : ''),
+                signNotes('attachments')) : ''}
         </dl>
         ${email.headersOnly ? '<p class="note summary-headers-only">Only headers were provided, so checks that need the message body are skipped.</p>' : ''}
         ${logo?.failed ? `<p class="note summary-bimi-warning"><code>${escapeHtml(logo.bimi.domain)}</code> publishes a brand logo, but this message failed DMARC,
             so mail clients won't show it. Be wary of anything in it that looks branded.</p>` : ''}
-        ${checkTiles(reported)}
+        ${deliveryNotes(reported)}
         ${spamSummary(summaryState.spam)}
         ${reported.dto.headers.length ? `
         ${reported.top ? '' : unconfirmedNote(reported)}
@@ -1678,7 +1656,7 @@ async function buildReport() {
     lines.push(`Sent:     ${Number.isNaN(sentAt) ? header('Date') || 'Unknown' : formatDateTime(sentAt)}`);
     if (email.headersOnly) lines.push('', 'Only headers were provided; checks that need the body were skipped.');
     const glance = summaryState.glance || glanceStatus();
-    lines.push('', `Overall: ${glance.label}`, ...glance.reasons.map(reason => `  - ${reason.text}`));
+    lines.push('', `Overall: ${glance.headline || glance.label}`, ...glance.reasons.map(reason => `  - ${reason.text}`));
     lines.push(`Verdict: ${plainText(summaryVerdict(fromDomain, reported)[1])}`, '');
     for (const [id, label] of [['dkim', 'DKIM'], ['spf', 'SPF'], ['dmarc', 'DMARC']]) {
         const now = summaryState.checks[id];
@@ -1984,7 +1962,7 @@ function displayContent(email) {
         ${mismatches.length ? `<div class="notice">${mismatches.length === 1 ? 'A link shows' : `${mismatches.length} links show`} one domain but go${mismatches.length === 1 ? 'es' : ''} to another. That's a common phishing trick; check before clicking.</div>` : ''}
         <dl class="facts content-facts">
             <div><dt>Body</dt><dd>${escapeHtml(formats.replace(/^./, letter => letter.toUpperCase()))}</dd><dd class="fact-note">${leaves.length} ${leaves.length === 1 ? 'part' : 'parts'}</dd></div>
-            <div><dt>Links</dt><dd>${webLinks ? `${webLinks} to ${groups.length === 1 ? escapeHtml(groups[0].domain) : `${groups.length} domains`}` : 'None'}</dd>${other.length ? `<dd class="fact-note">${other.length} email or phone links</dd>` : ''}</div>
+            <div><dt>Links</dt><dd>${webLinks || 'None'}</dd>${webLinks ? `<dd class="fact-note">to ${groups.length === 1 ? escapeHtml(groups[0].domain) : `${groups.length} domains`}</dd>` : ''}${other.length ? `<dd class="fact-note">${other.length} email or phone links</dd>` : ''}</div>
             <div><dt>Remote images</dt><dd>${remote.length || 'None'}</dd>${remote.length ? `<dd class="fact-note">Loading them tells the sender you opened it${pixels ? ` · ${pixels} tracking pixel${pixels === 1 ? '' : 's'}` : ''}</dd>` : ''}</div>
             <div><dt>Attachments</dt><dd>${attachments.length || 'None'}</dd></div>
         </dl>
@@ -3825,7 +3803,7 @@ function explainKey(host) {
 function explainHost(label, resultHtml, explainHtml, resultClass = '') {
     return `<div class="explain-host">
         <div class="relay-tabs explain-tabs" role="group" aria-label="${escapeHtml(label)}">
-            <button type="button" class="relay-tab" data-explain-view="result" aria-pressed="true">Result</button>
+            <button type="button" class="relay-tab" data-explain-view="result" aria-pressed="true">Back to result</button>
             <button type="button" class="relay-tab" data-explain-view="explain" aria-pressed="false">How it was decided</button>
         </div>
         <div class="explain-view" data-view="explain" hidden>${explainHtml}</div>
@@ -3845,6 +3823,7 @@ resultsDiv.addEventListener('click', event => {
     const host = button.closest('.explain-host');
     explainViews.set(explainKey(host), button.dataset.explainView);
     selectExplainView(host, button.dataset.explainView);
+    host.querySelector(':scope > .explain-tabs [aria-pressed="false"]').focus({ preventScroll: true });
 });
 
 function docLink(href, label) {
@@ -4175,7 +4154,7 @@ function displaySpf(spfDto) {
 
     spfOutput.innerHTML = explainHost('SPF view', `
             <div class="dmarc-verdict">
-                <span class="${verdictClass(spfDto.result)} summary-pill">${escapeHtml(verdictLabel(spfDto.result))}</span>
+                <span class="${spfDto.result === 'pass' && spfElsewhere(spfDto) ? 'status-neutral' : verdictClass(spfDto.result)} summary-pill">${escapeHtml(verdictLabel(spfDto.result))}</span>
                 <span class="dmarc-verdict-text">${spfSummary(spfDto)}</span>
             </div>
             <div class="dmarc-reported">
@@ -4401,7 +4380,8 @@ async function runVerification(email, run) {
             if (run !== latestRun) return;
             summaryState.arc = result;
             displayArc(result);
-            setSectionStatus('section-arc', offlineStatus(result.status));
+            // A valid chain only shows who handled the message, so it isn't marked as a pass.
+            setSectionStatus('section-arc', result.status === 'pass' ? 'neutral' : offlineStatus(result.status));
             displaySummary();
         });
     const spfCheck = new SpfValidator().verify(email)
@@ -4493,6 +4473,9 @@ function dkimVerdict(dkim, result) {
             ? { cls: 'notice', text: offlineVerdict(`The body changed after signing, so this signature fails whatever the key says. The key ${keyName} wasn't looked up, so the signed headers weren't checked.`) }
             : { cls: 'note', text: offlineVerdict(`The key ${keyName} wasn't looked up, so the signed headers weren't checked.${result.bodyHash?.valid ? ' The body matches what was signed.' : ''}`) };
     }
+    if (result.error === 'Unsupported DKIM algorithm') {
+        return { cls: 'error', text: `This signature proves nothing. It uses <code>${escapeHtml(dkim.tags.a || 'an unknown method')}</code>${dkim.tags.a?.toLowerCase() === 'rsa-sha1' ? ', which is too old to be accepted' : ', which isn\'t a known method'}${dkim.publicKey || result.key ? '' : `, and ${domain} publishes no key to check it with`}.` };
+    }
     if (result.keyError) return { cls: 'error', text: `The key ${escapeHtml(dkim.tags.s || '')}._domainkey.${escapeHtml(dkim.tags.d || '')} could not be used: ${escapeHtml(result.keyError)}.` };
     return { cls: 'error', text: escapeHtml(result.error || 'The signature does not verify.') };
 }
@@ -4569,6 +4552,8 @@ function displayDkimResult(i, dkim, result) {
             : dkimCheckRow(dkim.publicKey ? null : false, dkim.publicKey ? 'Key published' : 'Key not found', `<code>${escapeHtml(keyName)}</code>${result.keyError ? ' · ' + escapeHtml(result.keyError) : ''}`)
     ].join('');
 
+    // Nothing could be checked: the sentence at the top says why, so the list of checks moves to the details.
+    const unchecked = !result.bodyMissing && bhResult.valid === undefined && headers === null && !network.offline;
     const dataToVerify = result.details?.dataToVerify || 'Not available.';
     const dnsOutput = dkim.dnsRaw || 'No record';
 
@@ -4581,13 +4566,12 @@ function displayDkimResult(i, dkim, result) {
             <div><dt>Signed at</dt><dd>${dkim.tags.t ? escapeHtml(formatUnixTime(dkim.tags.t)) : 'Not stated'}</dd></div>
             <div><dt>Algorithm</dt><dd class="mono">${escapeHtml(dkim.tags.a || 'Not stated')}</dd></div>
         </dl>
-        <ul class="dkim-checklist">${checks}</ul>
-        ${dkimCoverage(dkim, result)}
+        ${unchecked ? '' : `<ul class="dkim-checklist">${checks}</ul>`}
 
         <button type="button" class="dkim-advanced-toggle" aria-controls="dkim-tech-${i}" aria-expanded="false">
-            ${detailDisclosureIcon}<span>Technical details</span><span class="toggle-meta">hashes, signed data, key</span>
+            ${detailDisclosureIcon}<span>Technical details</span><span class="toggle-meta">signed headers, hashes, key</span>
         </button>
-        <div id="dkim-tech-${i}" class="disclosure-panel is-rows hidden">${detailRows([
+        <div id="dkim-tech-${i}" class="disclosure-panel is-rows hidden">${unchecked ? `<ul class="dkim-checklist">${checks}</ul>` : ''}${dkimCoverage(dkim, result)}${detailRows([
             { label: 'Body hash (expected)', value: bhResult.expected || 'N/A' },
             { label: 'Body hash (calculated)', value: bhResult.calculated || 'N/A' },
             { label: 'Canonicalized headers (data signed)', value: dataToVerify, code: true },
