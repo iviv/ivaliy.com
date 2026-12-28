@@ -2237,6 +2237,12 @@ h4::after {
     color: var(--muted);
 }
 
+.hdr-value > .hdr-hop {
+    display: inline-block;
+    margin-right: 8px;
+    font-family: var(--font-sans);
+}
+
 .hdr-row.is-hop { background: var(--surface-2); }
 .hdr-row.coverage-verified { background: color-mix(in srgb, var(--success-color) 5%, var(--container-bg)); }
 .hdr-row.coverage-headers { background: color-mix(in srgb, var(--success-color) 3%, var(--container-bg)); }
@@ -2291,6 +2297,30 @@ h4::after {
 .hdr-extra .tech-label {
     flex: none;
     min-width: 72px;
+}
+
+.hdr-encoded {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--container-bg);
+}
+
+.hdr-encoded > .tech-label {
+    margin: 0;
+    padding: 8px 16px;
+}
+
+.hdr-encoded .detail-value {
+    max-height: 260px;
+    overflow: auto;
+    white-space: pre-wrap;
+}
+
+.hdr-encoded-note {
+    display: block;
+    font-family: var(--font-sans);
+    color: var(--muted);
 }
 
 .hdr-divider {

@@ -2506,8 +2506,11 @@ function headerFieldList(email) {
     if (!email.headerFields) {
         email.headerFields = new DkimValidator().getRawHeaderFields(email.rawHeaders).map((field, index) => {
             const colon = field.raw.indexOf(':');
-            return { index, key: field.key, instance: field.instance, name: field.raw.slice(0, colon).trim(),
-                value: field.raw.slice(colon + 1).replace(/\r?\n[ \t]+/g, ' ').trim(), raw: field.raw };
+            const name = field.raw.slice(0, colon).trim();
+            const value = field.raw.slice(colon + 1).replace(/\r?\n[ \t]+/g, ' ').trim();
+            const encoded = HeaderDecoder.decode(name, value);
+            return { index, key: field.key, instance: field.instance, name, value, raw: field.raw, encoded,
+                encodedText: encoded.flatMap(item => item.rows.map(row => `${row.label} ${row.value}`)).join('\n').toLowerCase() };
         });
     }
     return email.headerFields;
@@ -2533,10 +2536,40 @@ function headerLocalTime(field) {
     return Number.isNaN(time) ? null : formatDateTime(time);
 }
 
+const encodedTitles = {
+    JWT: 'Decoded JWT, signature not checked', Base64: 'Decoded from Base64', Hex: 'Decoded from hex',
+    KumoMTA: 'Decoded KumoMTA tag', Momentum: 'Decoded Momentum tag'
+};
+
+// A value that is one encoded token reads as its contents in the closed row, the way encoded subjects do.
+function encodedPreview(field) {
+    if (!field.encoded[0]?.whole) return null;
+    return field.encoded[0].rows.filter(row => row.label !== '_@_')
+        .map(row => (row.label === 'Text' ? '' : `${row.label}: `) + (row.sealed ? '(encrypted)' : row.value)).join(' · ');
+}
+
+function encodedChip(field) {
+    const [first] = field.encoded;
+    if (!first) return '';
+    const format = first.format === 'Hex' ? 'hex' : first.format;
+    return `<span class="hdr-hop">${first.whole ? 'Decoded' : `Contains ${format}`}</span>`;
+}
+
+function encodedRow(row, query) {
+    const text = row.sealed ? `${shortValue(row.value)} (${row.value.length} characters)` : row.value;
+    const note = row.key === 'exp' && row.time < Date.now() ? 'Expired' : row.note;
+    const about = [note, row.time ? formatDateTime(row.time) : ''].filter(Boolean).join(' ');
+    return { label: row.label, tag: true, copy: row.value,
+        html: (text ? highlight(text, query) : '<span class="detail-empty">Empty</span>') + (about ? `<span class="hdr-encoded-note">${escapeHtml(about)}</span>` : '') };
+}
+
 function headerRow(field, { coverage, issues, query, hop, unused }) {
     const badge = signatureBadges[coverage];
-    const open = headersUi.openRows.has(field.index);
     const decoded = decodeMimeWords(field.value);
+    const preview = encodedPreview(field) ?? decoded;
+    // A search that only matches inside an encoded value opens the row, so the match can be seen.
+    const open = headersUi.openRows.has(field.index) || Boolean(query) && field.encodedText.includes(query)
+        && ![field.name, preview].some(text => text.toLowerCase().includes(query));
     const note = HeaderInsights.describe(field.key);
     const section = headerSections[field.key];
     const time = headerLocalTime(field);
@@ -2547,12 +2580,16 @@ function headerRow(field, { coverage, issues, query, hop, unused }) {
                 ${chevronIcon}${badge ? `<span class="signature-badge ${coverage}" role="img" aria-label="${badge.label}" title="${badge.label}">${badge.icon}</span>` : ''}
                 <span class="hdr-name-text">${highlight(field.name, query)}</span>${hop ? `<span class="hdr-hop">Hop ${hop}</span>` : ''}
             </button>
-            <span class="hdr-value" data-copy="${escapeHtml(field.value)}">${highlight(decoded, query)}</span>
+            <span class="hdr-value" data-copy="${escapeHtml(field.value)}">${encodedChip(field)}${highlight(preview, query)}</span>
             <div id="hdr-detail-${field.index}" class="hdr-detail${open ? '' : ' hidden'}">
                 ${issues.map(issue => `<p class="hdr-issue">${escapeHtml(issue.message)}</p>`).join('')}
                 ${note || section ? `<p class="hdr-note">${note ? escapeHtml(note) : ''}${section ? ` <a class="hdr-link" href="#${section[0]}">See ${section[1]}</a>` : ''}</p>` : ''}
                 ${badge ? `<p class="hdr-note">${badge.label}.</p>` : ''}
                 ${unused ? `<p class="hdr-note">Not used as a result at delivery. ${escapeHtml(DeliveryRecords.explain(unused))}</p>` : ''}
+                ${field.encoded.map(item => `<div class="hdr-encoded">
+                    <p class="tech-label">${item.encrypted ? 'Decoded JWT, contents encrypted' : encodedTitles[item.format]}</p>
+                    ${detailRows(item.rows.map(row => encodedRow(row, query)))}
+                </div>`).join('')}
                 <pre class="tech-value code hdr-full" data-copy="${escapeHtml(field.name + ': ' + field.value)}">${escapeHtml(field.raw)}</pre>
                 ${decoded !== field.value ? `<p class="hdr-extra"><span class="tech-label">Decoded</span>${escapeHtml(decoded)}</p>` : ''}
                 ${time ? `<p class="hdr-extra"><span class="tech-label">Your time</span>${escapeHtml(time)}</p>` : ''}
@@ -2571,7 +2608,7 @@ function displayHeaders() {
     const showSignedOnly = headersSignedToggle.getAttribute('aria-pressed') === 'true';
     const query = headersSearch.value.trim().toLowerCase();
     const matches = field => !query || field.name.toLowerCase().includes(query) || field.value.toLowerCase().includes(query)
-        || decodeMimeWords(field.value).toLowerCase().includes(query);
+        || decodeMimeWords(field.value).toLowerCase().includes(query) || field.encodedText.includes(query);
     const raw = headersRawToggle.getAttribute('aria-pressed') === 'true';
     // The signed-only filter and the arrangement don't apply to the raw view.
     headersSignedToggle.disabled = raw;

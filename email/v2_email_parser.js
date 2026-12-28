@@ -14,6 +14,7 @@
     root.IpAddress = modules.IpAddress;
     root.parseMailDate = modules.parseMailDate;
     root.MimeParser = modules.MimeParser;
+    root.HeaderDecoder = modules.HeaderDecoder;
     root.HeaderInsights = modules.HeaderInsights;
     root.SendingServices = modules.SendingServices;
     root.DeliveryRecords = modules.DeliveryRecords;
@@ -1057,6 +1058,186 @@
     return { services, byDomain, forHeader, detect };
   })();
 
+  // --- Encoded header values: finds JWTs, Base64 and hex inside any header and decodes the ones that hold text ---
+  const HeaderDecoder = (() => {
+    const maxDepth = 4;
+    const maxRows = 100;
+    const complaintNotes = {
+      recipient: 'Who the message was sent to', campaign: 'The sender\'s name or ID for the mailing', campaign_id: 'The sender\'s name or ID for the mailing',
+      message_id: 'The sender\'s ID for this message'
+    };
+    const notes = {
+      // KumoMTA documents the marker and the recipient; the rest is whatever the sender chose to add.
+      KumoMTA: { ...complaintNotes, '_@_': 'A fixed marker that lets KumoMTA recognize its own tag' },
+      // Momentum documents only the older form, without these short names.
+      Momentum: { ...complaintNotes, r: 'Who the message was sent to', b: 'Probably the group of sending IPs (a "binding")', g: 'Probably the group that binding belongs to' }
+    };
+    const jwtNotes = {
+      iss: 'Who issued it', sub: 'Who or what it is about', aud: 'Who it is meant for', exp: 'Expires', nbf: 'Not valid before', iat: 'Issued',
+      auth_time: 'Signed in', jti: 'The token\'s ID', alg: 'How it is signed', kid: 'Which key signed it', typ: 'Token type'
+    };
+    const encryptedJwtNotes = { alg: 'How its key is protected', enc: 'How the contents are encrypted', kid: 'Which key opens it', typ: 'Token type' };
+    const timeClaims = ['exp', 'nbf', 'iat', 'auth_time'];
+
+    function fromBase64(token) {
+      const bare = token.replace(/=+$/, '');
+      // Base64 comes in two alphabets, "+/" and "-_". A mix of them is something else.
+      if (!/^[\w+\/-]+$/.test(bare) || (/[+\/]/.test(bare) && /[-_]/.test(bare))) return null;
+      const standard = bare.replace(/-/g, '+').replace(/_/g, '/');
+      try {
+        const binary = atob(standard);
+        // Encoders leave unused last bits at zero. Words and IDs that only look like Base64 often don't.
+        return btoa(binary).replace(/=+$/, '') === standard ? Uint8Array.from(binary, char => char.charCodeAt(0)) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    // Long enough and with a letter in it, so that numbers and dates aren't read as hex.
+    function fromHex(token) {
+      return token.length >= 24 && token.length % 2 === 0 && /^[\da-f]+$/i.test(token) && /[a-f]/i.test(token)
+        ? Uint8Array.from(token.match(/../g), pair => parseInt(pair, 16)) : null;
+    }
+
+    function readText(bytes) {
+      try {
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return text && !/[\p{Cc}\p{Cn}\p{Co}]/u.test(text.replace(/[\t\r\n]/g, '')) ? text : null;
+      } catch {
+        return null;
+      }
+    }
+
+    // Random bytes can decode to a few printable characters, so the less a text looks like one, the longer it has to be.
+    function looksReadable(text) {
+      return /^\d{6,}$/.test(text) || /^[\w @.,:;+=\/&?%|-]{10,}$/.test(text) || [...text].length >= 16;
+    }
+
+    function parseJson(text) {
+      if (!/^\s*[{[]/.test(text)) return null;
+      try {
+        // An ID too long for a JavaScript number is kept as it was written.
+        const data = JSON.parse(text, (key, value, context) =>
+          typeof value === 'number' && !Number.isSafeInteger(value) && context?.source ? context.source : value);
+        return Object.keys(data).length ? data : null;
+      } catch {
+        return null;
+      }
+    }
+
+    // One row per value, with nested names joined by dots. A value that is encoded itself is followed by what it holds.
+    function rowsOf(data, depth, path = []) {
+      return Object.entries(data).flatMap(([key, entry]) => {
+        const at = [...path, key];
+        const list = Array.isArray(entry) && entry.every(item => item === null || typeof item !== 'object');
+        if (entry && typeof entry === 'object' && !list && Object.keys(entry).length && at.length < maxDepth) return rowsOf(entry, depth, at);
+        const value = list ? entry.join(', ') : entry && typeof entry === 'object' ? JSON.stringify(entry) : String(entry);
+        const row = { label: at.join('.'), key, value };
+        if (/encrypt/i.test(key) || /^v\d\.[\w-]{40,}={0,2}$/.test(value)) row.sealed = true;
+        const inner = typeof entry === 'string' && depth < maxDepth ? decodeToken(entry, depth + 1) : null;
+        return inner ? [row, ...inner.rows.map(item => ({ ...item, label: `${row.label} › ${item.label}` }))] : [row];
+      });
+    }
+
+    function decodeJwt(parts, depth) {
+      const json = part => {
+        const bytes = fromBase64(part);
+        const text = bytes && readText(bytes);
+        return text && parseJson(text);
+      };
+      const header = json(parts[0]);
+      if (!header || typeof header.alg !== 'string') return null;
+      const explain = (rows, known) => rows.map(row => ({ ...row, note: Object.hasOwn(known, row.label) ? known[row.label] : row.note }));
+      if (parts.length === 5) return { format: 'JWT', encrypted: true, rows: explain(rowsOf(header, depth), encryptedJwtNotes) };
+      const claims = json(parts[1]);
+      if (!claims) return null;
+      const rows = rowsOf(claims, depth);
+      for (const row of rows) {
+        if (timeClaims.includes(row.label) && /^\d{9,11}(\.\d+)?$/.test(row.value)) row.time = Number(row.value) * 1000;
+      }
+      return { format: 'JWT', rows: explain([...rows, ...rowsOf(header, depth)], jwtNotes) };
+    }
+
+    function decodeToken(token, depth = 0) {
+      if (token.length < 8) return null;
+      const parts = token.split('.');
+      if (parts.length === 3 || parts.length === 5) {
+        const jwt = decodeJwt(parts, depth);
+        if (jwt) return jwt;
+      }
+      for (const [format, bytes] of [['Base64', fromBase64(token)], ['Hex', fromHex(token)]]) {
+        const text = bytes && readText(bytes);
+        if (!text) continue;
+        const data = parseJson(text);
+        if (data) return { format, rows: rowsOf(data, depth), kumo: data['_@_'] === '\\_/' };
+        if (!looksReadable(text)) continue;
+        const inner = depth < maxDepth ? decodeToken(text.trim(), depth + 1) : null;
+        return inner || { format, text, rows: [{ label: 'Text', key: '', value: text }] };
+      }
+      return null;
+    }
+
+    // "/" and "." can be part of a token (Base64, JWT) or sit between two of them (a link's path, a host name).
+    function decodePiece(piece, separators = ['/', '.']) {
+      const whole = decodeToken(piece);
+      if (whole) return [whole];
+      return separators.length ? piece.split(separators[0]).flatMap(part => decodePiece(part, separators.slice(1))) : [];
+    }
+
+    function scan(value) {
+      const text = value.replace(/%(2b|2f|3d)/gi, code => decodeURIComponent(code)).trim();
+      const found = [];
+      for (const [run] of text.matchAll(/[\w+\/.-]+={0,2}(?:\s+[\w+\/.-]+={0,2})*/g)) {
+        // A long token is folded over several lines, so try the run without its spaces before each word on its own.
+        const words = run.split(/\s+/);
+        const start = words.findIndex(word => word.startsWith('eyJ'));
+        const joined = decodeToken(words.join('')) || (start > 0 ? decodeToken(words.slice(start).join('')) : null);
+        if (joined) found.push({ ...joined, whole: run === text });
+        else if (words.length > 1 || /[\/.]/.test(run)) found.push(...words.flatMap(word => decodePiece(word)));
+      }
+      // The same token is often in two links, such as the web and mail forms of List-Unsubscribe.
+      const seen = new Set();
+      return found.filter(item => {
+        const id = JSON.stringify(item.rows);
+        return !seen.has(id) && seen.add(id);
+      });
+    }
+
+    // X-MSFBL is Base64 after an optional "prefix|". The documented form is
+    // localpart@domain@binding@bindinggroup@userstring; newer servers write JSON.
+    // https://support.sparkpost.com/momentum/3/3-reference/3-reference-modules-fbl
+    function readMomentum(item, value) {
+      const fields = item.text?.match(/^("(?:[^"\\]|\\.)*"|[^@]*)@([^@]+)@([^@]*)@([^@]*)(?:@([^]*))?$/);
+      const rows = !fields ? item.rows : [
+        { label: 'recipient', key: 'recipient', value: `${fields[1]}@${fields[2]}` }, { label: 'binding', value: fields[3], note: 'The group of sending IPs' },
+        { label: 'binding group', value: fields[4], note: 'The group that binding belongs to' }, { label: 'user string', value: fields[5] || '', note: 'Whatever the sender chose to add' }];
+      const prefix = value.includes('|') ? fromBase64(value.slice(0, value.indexOf('|')).replace(/\s+/g, '')) : null;
+      if (prefix?.length) {
+        rows.push({ label: 'before the |', value: `${prefix.length} ${prefix.every(byte => byte === 0) ? 'zero ' : ''}bytes`,
+          note: prefix.every(byte => byte === 0) ? 'Probably a place for a signature that isn\'t used' : 'Probably a signature' });
+      }
+      return { ...item, format: 'Momentum', rows, whole: true };
+    }
+
+    // What the encoded parts of a header hold, as { format, rows: [{ label, value, note, time, sealed }], whole }.
+    // format is JWT, Base64, Hex, KumoMTA or Momentum; whole means the entire value was one token.
+    function decode(name, value) {
+      const text = decodeMimeWords(String(value));
+      return scan(text).map(found => {
+        const item = String(name).toLowerCase() === 'x-msfbl' ? readMomentum(found, text) : found.kumo ? { ...found, format: 'KumoMTA' } : found;
+        const known = notes[item.format] || {};
+        const rows = item.rows.map(row => ({ ...row, note: row.note || (row.sealed ? 'Looks encrypted, so only the sender can read it'
+          : Object.hasOwn(known, row.label) ? known[row.label] : null) }));
+        // The marker is the least interesting part, so it goes last.
+        rows.sort((a, b) => (a.label === '_@_') - (b.label === '_@_'));
+        if (rows.length > maxRows) rows.splice(maxRows, Infinity, { label: '…', value: `${rows.length - maxRows} more values` });
+        return { format: item.format, rows, whole: Boolean(item.whole), encrypted: Boolean(item.encrypted) };
+      });
+    }
+
+    return { decode };
+  })();
+
   // --- Header insights: what a header is for, how to group them, spam verdicts and warning signs ---
   const HeaderInsights = (() => {
     // RFC 5322 allows at most one of each of these.
@@ -1069,7 +1250,7 @@
       { id: 'auth', title: 'Authentication', match: name => /^(dkim-signature|arc-[a-z-]+|authentication-results(-original)?|received-spf|x-google-dkim-signature|bimi-[a-z-]+|x-original-authentication-results)$/.test(name) },
       { id: 'spam', title: 'Spam filter verdicts', match: name => spamHeader.test(name) },
       { id: 'route', title: 'Route', match: name => /^(received|x-received|x-originating-ip|x-sender-ip|x-forwarded-to|x-forwarded-for)$/.test(name) },
-      { id: 'list', title: 'Mailing list and bulk mail', match: name => /^(list-[a-z-]+|precedence|feedback-id|x-feedback-id|auto-submitted|x-auto-response-suppress|x-report-abuse(-to)?|x-complaints-to|x-csa-complaints|x-abuse[a-z-]*)$/.test(name) },
+      { id: 'list', title: 'Mailing list and bulk mail', match: name => /^(list-[a-z-]+|precedence|feedback-id|x-feedback-id|x-kumofbl|x-kumoref|x-msfbl|auto-submitted|x-auto-response-suppress|x-report-abuse(-to)?|x-complaints-to|x-csa-complaints|x-abuse[a-z-]*)$/.test(name) },
       { id: 'service', title: 'Sending software and service', match: name => /^(x-mailer|user-agent|x-mailgun-[a-z-]+|x-sg-[a-z-]+|x-ses-[a-z-]+|x-sfmc-[a-z-]+|x-job|x-mc-[a-z-]+|x-mandrill-[a-z-]+|x-pm-[a-z-]+|x-sid-[a-z-]+|x-campaign[a-z-]*|x-hs-[a-z-]+|x-klaviyo-[a-z-]+|x-sender-id|x-sendgrid-[a-z-]+)$/.test(name) || Boolean(SendingServices.forHeader(name)) },
       { id: 'microsoft', title: 'Microsoft Exchange internals', folded: true, match: name => /^x-(ms|microsoft|forefront)-|^x-incomingtopheadermarker$|^x-eoptenantattributedmessage$/.test(name) },
       { id: 'google', title: 'Google internals', folded: true, match: name => /^x-(gm|google)-/.test(name) },
@@ -1123,6 +1304,9 @@
       'precedence': 'Marks bulk or list mail, so auto-replies skip it.',
       'feedback-id': 'Lets mailbox providers report spam complaints to the sender per campaign.',
       'x-feedback-id': 'Lets mailbox providers report spam complaints to the sender per campaign.',
+      'x-kumofbl': 'Added by the sender\'s mail server (KumoMTA) to match a spam complaint to the recipient and mailing. Anyone with the email\'s source can read it.',
+      'x-kumoref': 'Added by the sender\'s mail server (KumoMTA) to match a bounce or spam complaint to the recipient and mailing. Anyone with the email\'s source can read it.',
+      'x-msfbl': 'Added by the sender\'s mail server to match a spam complaint to the recipient and mailing. The format is from Momentum, SparkPost\'s mail server. Anyone with the email\'s source can read it.',
       'auto-submitted': 'Marks automatically generated mail.',
       'x-auto-response-suppress': 'Asks Exchange not to send automatic replies.',
       'x-mailer': 'The software that wrote the message.',
@@ -1263,7 +1447,7 @@
     return { singletons, groups, category, describe, spamVerdicts, anomalies };
   })();
 
-  const exports = { EmailDTO, EmailParser, parseEmail, decodeMimeWords, EmailAddress, IpAddress, parseMailDate, MimeParser, HeaderInsights, SendingServices, DeliveryRecords, RelayDTO, RelayParser, ServerValidationDTO, ServerValidationParser };
+  const exports = { EmailDTO, EmailParser, parseEmail, decodeMimeWords, EmailAddress, IpAddress, parseMailDate, MimeParser, HeaderDecoder, HeaderInsights, SendingServices, DeliveryRecords, RelayDTO, RelayParser, ServerValidationDTO, ServerValidationParser };
 
   if (dkimModule) {
     Object.assign(exports, dkimModule);
