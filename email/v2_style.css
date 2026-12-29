@@ -2777,7 +2777,7 @@ h4::after {
 
 .link-list {
     display: grid;
-    gap: 6px;
+    gap: 12px;
     margin: 8px 0 0;
     padding: 0;
     list-style: none;
@@ -2789,6 +2789,19 @@ h4::after {
     color: var(--code-text);
     overflow-wrap: anywhere;
 }
+
+.link-list .check-note { display: block; }
+
+.link-decoded > summary {
+    width: fit-content;
+    font-size: var(--text-xs);
+    color: var(--link);
+    cursor: pointer;
+}
+
+.link-decoded > summary:hover { text-decoration: underline; }
+
+.link-decoded > .hdr-encoded { margin-top: 6px; }
 
 .content-preview {
     position: relative;

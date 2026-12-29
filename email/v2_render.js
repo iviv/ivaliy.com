@@ -1822,7 +1822,8 @@ function linkGroups(links, fromDomain) {
         const domain = isIp ? host : registrableDomain(host) || host;
         const group = groups.get(domain) || { domain, hosts: new Set(), links: [], flags: new Set(), wrappers: new Set(), mismatches: [] };
         group.hosts.add(host);
-        group.links.push({ ...link, href: url.href });
+        const { items, destination } = HeaderDecoder.decodeLink(url.href);
+        group.links.push({ ...link, href: url.href, encoded: items, destination });
         if (unwrapped.wrapper) group.wrappers.add(unwrapped.wrapper);
         if (isIp) group.flags.add('ip');
         if (url.protocol === 'http:') group.flags.add('http');
@@ -1843,6 +1844,36 @@ function linkGroups(links, fromDomain) {
             .sort((a, b) => (b.flags.has('mismatch') - a.flags.has('mismatch')) || b.links.length - a.links.length),
         other
     };
+}
+
+// The domains that a group's tracked links name as their destinations, most used first.
+function namedDomains(links) {
+    const counts = new Map();
+    for (const { destination } of links) {
+        if (!destination) continue;
+        try {
+            const { hostname } = new URL(destination);
+            const domain = registrableDomain(hostname) || hostname;
+            counts.set(domain, (counts.get(domain) || 0) + 1);
+        } catch {
+            // Not a usable address.
+        }
+    }
+    return [...counts].sort((a, b) => b[1] - a[1]).map(([domain]) => domain);
+}
+
+// The tracker decides where a link really goes, so its token's word for it is shown as a claim.
+function linkItem({ href, text, encoded, destination }) {
+    return `<li><span class="link-url">${escapeHtml(href)}</span>
+        ${text && text !== href ? `<span class="check-note">${escapeHtml(text.slice(0, 120))}</span>` : ''}
+        ${destination ? `<span class="check-note">Says it leads to <span class="link-url">${escapeHtml(destination)}</span></span>` : ''}
+        ${encoded.length ? `<details class="link-decoded"><summary>Decoded contents</summary>${encodedBlocks(encoded)}</details>` : ''}</li>`;
+}
+
+function namedDomainsNote(domains) {
+    if (!domains.length) return '';
+    const shown = domains.slice(0, 6).map(domain => `<code>${escapeHtml(domain)}</code>`).join(', ');
+    return checkNote(`Tracked links here say they lead to ${shown}${domains.length > 6 ? ` and ${domains.length - 6} more` : ''}`);
 }
 
 function attachmentWarning(name) {
@@ -1922,7 +1953,7 @@ function displayContent(email) {
     const { links, images } = collectLinks(htmlParts, textParts);
     const { groups, other } = linkGroups(links, fromDomain);
     const remote = images.filter(image => /^https?:/i.test(image.src));
-    const pixels = remote.filter(image => image.pixel).length;
+    const pixels = remote.filter(image => image.pixel);
     const mismatches = groups.flatMap(group => group.mismatches);
     const webLinks = groups.reduce((sum, group) => sum + group.links.length, 0);
     const formats = [textPart && 'plain text', htmlPart && 'HTML'].filter(Boolean).join(' and ') || 'no readable text';
@@ -1941,10 +1972,10 @@ function displayContent(email) {
                 group.tracker ? `<span class="status-neutral">Click tracking · ${escapeHtml(group.tracker)}</span>` : '',
                 ...[...group.wrappers].map(name => `<span class="status-neutral">Unwrapped from ${escapeHtml(name)}</span>`),
                 ...[...group.flags].map(flag => `<span class="${flagLabels[flag][0]}">${flagLabels[flag][1]}</span>`)].join(' ')}
+                ${namedDomainsNote(namedDomains(group.links))}
                 ${group.mismatches.slice(0, 2).map(item => checkNote(`Text shows <code>${escapeHtml(item.shown)}</code>, but the link goes to <code>${escapeHtml(new URL(item.href).hostname)}</code>`)).join('')}
                 <button type="button" class="link-toggle" aria-controls="links-${index}" aria-expanded="false">Show links</button>
-                <ul id="links-${index}" class="link-list hidden">${group.links.slice(0, 40).map(link =>
-                    `<li><span class="link-url">${escapeHtml(link.href)}</span>${link.text && link.text !== link.href ? `<span class="check-note">${escapeHtml(link.text.slice(0, 120))}</span>` : ''}</li>`).join('')}
+                <ul id="links-${index}" class="link-list hidden">${group.links.slice(0, 40).map(linkItem).join('')}
                     ${group.links.length > 40 ? `<li class="check-note">and ${group.links.length - 40} more</li>` : ''}</ul></td>
         </tr>`).join('');
 
@@ -1963,7 +1994,7 @@ function displayContent(email) {
         <dl class="facts content-facts">
             <div><dt>Body</dt><dd>${escapeHtml(formats.replace(/^./, letter => letter.toUpperCase()))}</dd><dd class="fact-note">${leaves.length} ${leaves.length === 1 ? 'part' : 'parts'}</dd></div>
             <div><dt>Links</dt><dd>${webLinks || 'None'}</dd>${webLinks ? `<dd class="fact-note">to ${groups.length === 1 ? escapeHtml(groups[0].domain) : `${groups.length} domains`}</dd>` : ''}${other.length ? `<dd class="fact-note">${other.length} email or phone links</dd>` : ''}</div>
-            <div><dt>Remote images</dt><dd>${remote.length || 'None'}</dd>${remote.length ? `<dd class="fact-note">Loading them tells the sender you opened it${pixels ? ` · ${pixels} tracking pixel${pixels === 1 ? '' : 's'}` : ''}</dd>` : ''}</div>
+            <div><dt>Remote images</dt><dd>${remote.length || 'None'}</dd>${remote.length ? `<dd class="fact-note">Loading them tells the sender you opened it${pixels.length ? ` · ${pixels.length} tracking pixel${pixels.length === 1 ? '' : 's'}` : ''}</dd>` : ''}</div>
             <div><dt>Attachments</dt><dd>${attachments.length || 'None'}</dd></div>
         </dl>
 
@@ -1983,6 +2014,11 @@ function displayContent(email) {
         ${groups.length ? `
         <h4>Links by domain</h4>
         <table class="content-table link-groups"><tbody>${groupRows}</tbody></table>` : ''}
+
+        ${pixels.length ? `
+        <h4>Tracking pixels</h4>
+        <p class="note">Invisible images that tell the sender when you open the message.</p>
+        <ul class="link-list">${pixels.slice(0, 40).map(({ src }) => linkItem({ href: src, encoded: HeaderDecoder.decodeLink(src).items })).join('')}</ul>` : ''}
 
         <h4>Text</h4>
         ${text ? `<div class="content-preview${text.length > 900 ? ' is-long' : ''}" id="content-preview">${escapeHtml(text)}</div>
@@ -2516,7 +2552,8 @@ function headerLocalTime(field) {
 
 const encodedTitles = {
     JWT: 'Decoded JWT, signature not checked', Base64: 'Decoded from Base64', Hex: 'Decoded from hex',
-    KumoMTA: 'Decoded KumoMTA tag', Momentum: 'Decoded Momentum tag', Mailgun: 'Decoded Mailgun token'
+    KumoMTA: 'Decoded KumoMTA tag', Momentum: 'Decoded Momentum tag', Mailgun: 'Decoded Mailgun token',
+    JSON: 'JSON, value by value', Cordial: 'Decoded Cordial ID', Bounce: 'Recipient inside the bounce address'
 };
 
 function encodedTitle(item) {
@@ -2524,7 +2561,13 @@ function encodedTitle(item) {
     return item.compressed && /^(Base64|Hex)$/.test(item.format) ? `Decoded from compressed ${formatName(item.format)}` : encodedTitles[item.format];
 }
 
-const formatName = format => format === 'Hex' ? 'hex' : format === 'Mailgun' ? 'Mailgun token' : format;
+const formatNames = { Hex: 'hex', Mailgun: 'Mailgun token', Cordial: 'Cordial ID', Bounce: 'recipient' };
+const formatName = format => formatNames[format] || format;
+
+const encodedBlocks = (items, query = '') => items.map(item => `<div class="hdr-encoded">
+    <p class="tech-label">${encodedTitle(item)}</p>
+    ${detailRows(item.rows.map(row => encodedRow(row, query)))}
+</div>`).join('');
 
 // A value that is one encoded token reads as its contents in the closed row, the way encoded subjects do.
 function encodedPreview(field) {
@@ -2570,10 +2613,7 @@ function headerRow(field, { coverage, issues, query, hop, unused }) {
                 ${note || section ? `<p class="hdr-note">${note ? escapeHtml(note) : ''}${section ? ` <a class="hdr-link" href="#${section[0]}">See ${section[1]}</a>` : ''}</p>` : ''}
                 ${badge ? `<p class="hdr-note">${badge.label}.</p>` : ''}
                 ${unused ? `<p class="hdr-note">Not used as a result at delivery. ${escapeHtml(DeliveryRecords.explain(unused))}</p>` : ''}
-                ${field.encoded.map(item => `<div class="hdr-encoded">
-                    <p class="tech-label">${encodedTitle(item)}</p>
-                    ${detailRows(item.rows.map(row => encodedRow(row, query)))}
-                </div>`).join('')}
+                ${encodedBlocks(field.encoded, query)}
                 <pre class="tech-value code hdr-full" data-copy="${escapeHtml(field.name + ': ' + field.value)}">${escapeHtml(field.raw)}</pre>
                 ${decoded !== field.value ? `<p class="hdr-extra"><span class="tech-label">Decoded</span>${escapeHtml(decoded)}</p>` : ''}
                 ${time ? `<p class="hdr-extra"><span class="tech-label">Your time</span>${escapeHtml(time)}</p>` : ''}

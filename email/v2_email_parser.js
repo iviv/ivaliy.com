@@ -936,6 +936,7 @@
       { name: 'Salesforce Marketing Cloud', domains: ['mc.salesforce.com', 'exacttarget.com', 'exct.net'], headers: /^x-sfmc-/, feedback: 'sfmktgcld', messageId: /\.xt\.local$/ },
       { name: 'Salesforce', domains: ['salesforce.com', 'sfdc.net'], headers: /^x-sfdc-/ },
       { name: 'Klaviyo', domains: ['klaviyomail.com', 'klaviyo.com'], headers: /^x-(kmail|klaviyo)-/, feedback: 'kl' },
+      { name: 'Cordial', domains: ['cordialmail.net', 'cordial.com'], headers: /^x-crdl-/, feedback: 'cordial' },
       { name: 'HubSpot', domains: ['hubspotemail.net', 'hubspot.com'], headers: /^x-(hs|hubspot)-/, feedback: 'hubspot' },
       { name: 'Shopify', domains: ['shopify.com', 'shopifyemail.com'], feedback: 'shopify' },
       { name: 'Brevo', domains: ['brevo.com', 'sendinblue.com', 'mailin.fr'], pattern: /^sendib[mt]\d*\.com$/, headers: /^x-(mailin|sib)-/ },
@@ -1221,10 +1222,11 @@
       Momentum: { ...complaintNotes, r: 'Who the message was sent to', b: 'Probably the group of sending IPs (a "binding")', g: 'Probably the group that binding belongs to' },
       // Mailgun doesn't document its link tokens. These follow https://bengtan.com/blog/investigating-substack-mailgun-tracking/
       // and its unsubscribe API, where the tag "*" means everything from the domain.
-      Mailgun: { r: 'Who the message was sent to', l: 'Where the link leads', i: 'Probably the message\'s ID', h: 'Probably a signature, so the link can\'t be changed',
-        t: 'Probably the sender\'s tag for this mail. * means all of it' }
+      Mailgun: { r: 'Who the message was sent to', i: 'The message\'s ID', h: 'Probably a signature, so the link can\'t be changed',
+        d: 'Probably Mailgun\'s ID for the sending domain', e: 'Probably when it was sent:', t: 'The sender\'s tag for this mail. * means all tags' }
     };
-    const mailgunFields = ['d', 'h', 'i', 'l', 'r', 't', 'v'];
+    const mailgunFields = ['d', 'e', 'h', 'i', 'l', 'r', 't', 'v'];
+    const linkFields = /^(l|u|url|link|linkurl|href|target|redirect|destination)$/i;
     const jwtNotes = {
       iss: 'Who issued it', sub: 'Who or what it is about', aud: 'Who it is meant for', exp: 'Expires', nbf: 'Not valid before', iat: 'Issued',
       auth_time: 'Signed in', jti: 'The token\'s ID', alg: 'How it is signed', kid: 'Which key signed it', typ: 'Token type'
@@ -1287,9 +1289,31 @@
         const value = list ? entry.join(', ') : entry && typeof entry === 'object' ? JSON.stringify(entry) : String(entry);
         const row = { label: at.join('.'), key, value };
         if (/encrypt/i.test(key) || /^v\d\.[\w-]{40,}={0,2}$/.test(value)) row.sealed = true;
-        const inner = typeof entry === 'string' && depth < maxDepth ? decodeToken(entry, depth + 1) : null;
+        if (linkFields.test(key) && /^https?:/i.test(value)) row.note = 'Where the link says it leads';
+        const inner = typeof entry === 'string' && depth < maxDepth ? readCordial(entry) || decodeToken(entry, depth + 1) : null;
         return inner ? [row, ...inner.rows.map(item => ({ ...item, label: `${row.label} › ${item.label}` }))] : [row];
       });
+    }
+
+    // A MongoDB ID starts with the time it was made, in seconds.
+    function objectIdTime(id) {
+      const time = parseInt(id.slice(0, 8), 16) * 1000;
+      return time > Date.UTC(2010, 0) && time < Date.now() + 86400000 ? time : undefined;
+    }
+
+    // Cordial's message contact ID: account, message, type, contact and a part kept for later use.
+    // https://support.cordial.com/hc/en-us/articles/115005855508
+    const cordialId = /(?<![\w:])(\d+):([\da-f]{24}):(ot|rm):([\da-f]{24})(?::(\w+))?(?![\w:])/g;
+    function readCordial(text) {
+      const [match] = text.matchAll(cordialId);
+      if (!match || match[0] !== text) return null;
+      const [, account, message, type, contact] = match;
+      return { format: 'Cordial', rows: [
+        { label: 'account', value: account, note: 'The sender\'s Cordial account' },
+        { label: 'message', value: message, note: 'Which mailing this is, created', time: objectIdTime(message) },
+        { label: 'type', value: type, note: type === 'ot' ? 'One-time mailing' : 'Recurring or automated mailing' },
+        { label: 'contact', value: contact, note: 'The recipient in the sender\'s contact list, probably added', time: objectIdTime(contact) }
+      ].map(row => row.time || !/(created|added)$/.test(row.note) ? row : { ...row, note: row.note.replace(/, (probably )?\w+$/, '') }) };
     }
 
     function decodeJwt(parts, depth) {
@@ -1321,7 +1345,8 @@
       const names = fields.map(([name]) => name);
       const mailgun = ['d', 'h', 'i', 'r'].every(name => names.includes(name)) && /^[\da-f]{32}$/.test(fields.find(([name]) => name === 'h')[1]);
       const rows = fields.flatMap(([name, value]) => rowsOf({ [name]: value }, depth)
-        .map(row => mailgun && !mailgunFields.includes(name) ? { ...row, note: 'Added by the sender' } : row));
+        .map(row => !mailgun || row.note ? row : !mailgunFields.includes(name) ? { ...row, note: 'Added by the sender' }
+          : name === 'e' && /^\d{10}$/.test(value) ? { ...row, time: Number(value) * 1000 } : row));
       return { format: mailgun ? 'Mailgun' : format, rows };
     }
 
@@ -1338,7 +1363,7 @@
         if (!text) continue;
         const compressed = Boolean(unpacked);
         const data = parseJson(text);
-        if (data) return { format, compressed, rows: rowsOf(data, depth), kumo: data['_@_'] === '\\_/' };
+        if (data) return { format, compressed, token, rows: rowsOf(data, depth), kumo: data['_@_'] === '\\_/' };
         const fields = parseFields(text);
         if (fields) return { compressed, ...readFields(fields, format, depth) };
         // Compressed data has a checksum, so what it holds isn't there by chance.
@@ -1359,8 +1384,10 @@
     function scan(value) {
       // Spaces inside a link's angle brackets come from folding and don't count (RFC 2369).
       const text = value.replace(/<\s*(?:https?|mailto):[^<>]*>/gi, link => link.replace(/\s+/g, ''))
-        .replace(/%(2b|2f|3d)/gi, code => decodeURIComponent(code)).trim();
-      const found = [];
+        .replace(/%(2b|2f|3a|3d)/gi, code => decodeURIComponent(code)).trim();
+      const json = parseJson(text);
+      if (json) return [{ format: 'JSON', rows: rowsOf(json, 0) }];
+      const found = [...text.matchAll(cordialId)].map(([id]) => readCordial(id));
       for (const [run] of text.matchAll(/[\w+\/.-]+={0,2}(?:\s+[\w+\/.-]+={0,2})*/g)) {
         // A long token is folded over several lines, so try the run without its spaces before each word on its own.
         const words = run.split(/\s+/);
@@ -1369,9 +1396,16 @@
         if (joined) found.push({ ...joined, whole: run === text });
         else if (words.length > 1 || /[\/.]/.test(run)) found.push(...words.flatMap(word => decodePiece(word)));
       }
+      // Some click trackers put the parts of a JWT in separate link parameters.
+      const joined = [];
+      for (const item of found) {
+        const jwt = item.token && joined.at(-1)?.token ? decodeJwt([joined.at(-1).token, item.token, ''], 0) : null;
+        if (jwt) joined.pop();
+        joined.push(jwt || item);
+      }
       // The same token is often in two links, such as the web and mail forms of List-Unsubscribe.
       const seen = new Set();
-      return found.filter(item => {
+      return joined.filter(item => {
         const id = JSON.stringify(item.rows);
         return !seen.has(id) && seen.add(id);
       });
@@ -1393,12 +1427,24 @@
       return { ...item, format: 'Momentum', rows, whole: true };
     }
 
+    // X-Mailgun-Sid is a list: an unknown value, the recipient and the number that Mailgun's links call d.
+    const readMailgunSid = item => ({ ...item, format: 'Mailgun', rows: item.rows.map(row => ({ ...row, note: notes.Mailgun[{ 1: 'r', 2: 'd' }[row.label]] })) });
+
+    // Bulk senders write the recipient into the bounce address, with "=" for "@", to know which address failed:
+    // bounce+1a2b3c.42-sam=example.org@mg.example.com (Mailgun), bounces+42-1a2b-sam=example.org@em.example.com (SendGrid).
+    function readBounceAddress(value) {
+      const [, name, domain] = value.match(/<?bounces?\+[\da-f]+[.-][\da-f]+-([^\s<>@]+)=([^\s<>@=]+\.[^\s<>@=]+)@/i) || [];
+      return name ? [{ format: 'Bounce', rows: [{ label: 'recipient', key: 'recipient', value: `${name}@${domain}`, note: 'Tells the sender which address a bounce is about' }] }] : [];
+    }
+
     // What the encoded parts of a header hold, as { format, rows: [{ label, value, note, time, sealed }], whole, compressed }.
-    // format is JWT, Base64, Hex, KumoMTA, Momentum or Mailgun; whole means the entire value was one token.
+    // format is JWT, Base64, Hex, JSON, KumoMTA, Momentum, Mailgun, Cordial or Bounce; whole means the entire value was one token.
     function decode(name, value) {
       const text = decodeMimeWords(String(value));
-      return scan(text).map(found => {
-        const item = String(name).toLowerCase() === 'x-msfbl' ? readMomentum(found, text) : found.kumo ? { ...found, format: 'KumoMTA' } : found;
+      const key = String(name).toLowerCase();
+      return (key === 'return-path' ? readBounceAddress(text) : scan(text)).map(found => {
+        const item = key === 'x-msfbl' ? readMomentum(found, text) : key === 'x-mailgun-sid' ? readMailgunSid(found)
+          : found.kumo ? { ...found, format: 'KumoMTA' } : found;
         const known = notes[item.format] || {};
         const rows = item.rows.map(row => ({ ...row, note: row.note || (row.sealed ? 'Looks encrypted, so only the sender can read it'
           : Object.hasOwn(known, row.label) ? known[row.label] : null) }));
@@ -1409,7 +1455,16 @@
       });
     }
 
-    return { decode };
+    // What a link's tokens hold, and the address they name as its destination. Only the sender vouches for that address:
+    // the link itself goes to the host it shows, which can send you anywhere.
+    function decodeLink(href) {
+      const items = decode('', href);
+      const links = items.flatMap(item => item.rows).filter(row => /^https?:\/\/\S+$/i.test(row.value));
+      const named = links.find(row => linkFields.test(row.key) || row.label === 'Text') || (links.length === 1 ? links[0] : null);
+      return { items, destination: named?.value ?? null };
+    }
+
+    return { decode, decodeLink };
   })();
 
   // --- Header insights: what a header is for, how to group them, spam verdicts and warning signs ---
