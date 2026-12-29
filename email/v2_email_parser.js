@@ -1058,6 +1058,154 @@
     return { services, byDomain, forHeader, detect };
   })();
 
+  // --- Compressed data inside encoded header values: deflate (RFC 1951) in its zlib (RFC 1950) and gzip (RFC 1952) forms ---
+  // The browser's own DecompressionStream only works asynchronously, and headers are decoded while they are drawn.
+  const inflate = (() => {
+    // Far more than a header holds, and little enough that a decompression bomb stops at once.
+    const maxOutput = 1 << 16;
+    const lengthBase = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+    const lengthExtra = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+    const distanceBase = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145,
+      8193, 12289, 16385, 24577];
+    const distanceExtra = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+    const codeLengthOrder = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+    // A canonical Huffman code: how many symbols have each code length, and the symbols in the order of their codes.
+    function huffman(lengths) {
+      const counts = new Array(16).fill(0);
+      const symbols = [];
+      for (let length = 1; length < 16; length++) {
+        lengths.forEach((value, symbol) => {
+          if (value !== length) return;
+          counts[length]++;
+          symbols.push(symbol);
+        });
+      }
+      return { counts, symbols };
+    }
+    const fixedLiterals = huffman(Array.from({ length: 288 }, (_, symbol) => symbol < 144 ? 8 : symbol < 256 ? 9 : symbol < 280 ? 7 : 8));
+    const fixedDistances = huffman(new Array(30).fill(5));
+
+    function adler32(bytes) {
+      let a = 1;
+      let b = 0;
+      for (const byte of bytes) {
+        a = (a + byte) % 65521;
+        b = (b + a) % 65521;
+      }
+      return (b * 65536) + a;
+    }
+
+    function crc32(bytes) {
+      let crc = -1;
+      for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+      return ~crc >>> 0;
+    }
+
+    // Reads the deflate blocks from an offset on. Returns the output and the offset after the last block; throws on broken data.
+    function deflated(bytes, offset) {
+      const out = [];
+      let position = offset * 8;
+      const bits = count => {
+        let value = 0;
+        for (let index = 0; index < count; index++, position++) {
+          if (position >> 3 >= bytes.length) throw new RangeError('The data is cut off');
+          value |= (bytes[position >> 3] >> (position & 7) & 1) << index;
+        }
+        return value;
+      };
+      const symbol = ({ counts, symbols }) => {
+        let code = 0;
+        let first = 0;
+        let index = 0;
+        for (let length = 1; length < 16; length++) {
+          code |= bits(1);
+          if (code - first < counts[length]) return symbols[index + code - first];
+          index += counts[length];
+          first = (first + counts[length]) << 1;
+          code <<= 1;
+        }
+        throw new RangeError('Not a code');
+      };
+      const put = byte => {
+        if (byte === undefined || out.length >= maxOutput) throw new RangeError('Broken or too long');
+        out.push(byte);
+      };
+
+      for (let last = 0; !last;) {
+        last = bits(1);
+        const type = bits(2);
+        if (type === 3) throw new RangeError('Not a block type');
+        if (type === 0) {
+          position = (position + 7) & ~7;
+          const length = bits(16);
+          if ((length ^ bits(16)) !== 0xffff) throw new RangeError('Wrong length');
+          for (let index = 0; index < length; index++) put(bits(8));
+          continue;
+        }
+        let literals = fixedLiterals;
+        let distances = fixedDistances;
+        if (type === 2) {
+          const literalCount = bits(5) + 257;
+          const distanceCount = bits(5) + 1;
+          const codeLengths = new Array(19).fill(0);
+          for (let index = 0, count = bits(4) + 4; index < count; index++) codeLengths[codeLengthOrder[index]] = bits(3);
+          const lengthCode = huffman(codeLengths);
+          const lengths = [];
+          while (lengths.length < literalCount + distanceCount) {
+            const value = symbol(lengthCode);
+            if (value < 16) lengths.push(value);
+            else {
+              const repeated = value === 16 ? lengths.at(-1) : 0;
+              if (repeated === undefined) throw new RangeError('Nothing to repeat');
+              for (let count = value === 16 ? 3 + bits(2) : value === 17 ? 3 + bits(3) : 11 + bits(7); count > 0; count--) lengths.push(repeated);
+            }
+          }
+          literals = huffman(lengths.slice(0, literalCount));
+          distances = huffman(lengths.slice(literalCount));
+        }
+        for (let value = symbol(literals); value !== 256; value = symbol(literals)) {
+          if (value < 256) {
+            put(value);
+            continue;
+          }
+          if (value > 285) throw new RangeError('Not a length');
+          const length = lengthBase[value - 257] + bits(lengthExtra[value - 257]);
+          const far = symbol(distances);
+          if (far > 29) throw new RangeError('Not a distance');
+          const distance = distanceBase[far] + bits(distanceExtra[far]);
+          for (let index = 0; index < length; index++) put(out[out.length - distance]);
+        }
+      }
+      return { out: Uint8Array.from(out), end: (position + 7) >> 3 };
+    }
+
+    // The unpacked bytes, or null when these bytes aren't a complete zlib or gzip stream with the right checksum.
+    return function inflate(bytes) {
+      const zlib = bytes.length > 7 && (bytes[0] & 15) === 8 && (bytes[0] * 256 + bytes[1]) % 31 === 0 && !(bytes[1] & 32);
+      const gzip = bytes.length > 18 && bytes[0] === 0x1f && bytes[1] === 0x8b && bytes[2] === 8;
+      if (!zlib && !gzip) return null;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      try {
+        let start = 2;
+        if (gzip) {
+          const flags = bytes[3];
+          start = 10;
+          if (flags & 4) start += 2 + view.getUint16(start, true);
+          for (const flag of [8, 16]) if (flags & flag) start = bytes.indexOf(0, start) + 1 || bytes.length; // file name, comment
+          if (flags & 2) start += 2;
+        }
+        const { out, end } = deflated(bytes, start);
+        return (gzip ? view.getUint32(end, true) === crc32(out) : view.getUint32(end) === adler32(out)) ? out : null;
+      } catch {
+        return null;
+      }
+    };
+  })();
+
   // --- Encoded header values: finds JWTs, Base64 and hex inside any header and decodes the ones that hold text ---
   const HeaderDecoder = (() => {
     const maxDepth = 4;
@@ -1070,8 +1218,13 @@
       // KumoMTA documents the marker and the recipient; the rest is whatever the sender chose to add.
       KumoMTA: { ...complaintNotes, '_@_': 'A fixed marker that lets KumoMTA recognize its own tag' },
       // Momentum documents only the older form, without these short names.
-      Momentum: { ...complaintNotes, r: 'Who the message was sent to', b: 'Probably the group of sending IPs (a "binding")', g: 'Probably the group that binding belongs to' }
+      Momentum: { ...complaintNotes, r: 'Who the message was sent to', b: 'Probably the group of sending IPs (a "binding")', g: 'Probably the group that binding belongs to' },
+      // Mailgun doesn't document its link tokens. These follow https://bengtan.com/blog/investigating-substack-mailgun-tracking/
+      // and its unsubscribe API, where the tag "*" means everything from the domain.
+      Mailgun: { r: 'Who the message was sent to', l: 'Where the link leads', i: 'Probably the message\'s ID', h: 'Probably a signature, so the link can\'t be changed',
+        t: 'Probably the sender\'s tag for this mail. * means all of it' }
     };
+    const mailgunFields = ['d', 'h', 'i', 'l', 'r', 't', 'v'];
     const jwtNotes = {
       iss: 'Who issued it', sub: 'Who or what it is about', aud: 'Who it is meant for', exp: 'Expires', nbf: 'Not valid before', iat: 'Issued',
       auth_time: 'Signed in', jti: 'The token\'s ID', alg: 'How it is signed', kid: 'Which key signed it', typ: 'Token type'
@@ -1158,6 +1311,20 @@
       return { format: 'JWT', rows: explain([...rows, ...rowsOf(header, depth)], jwtNotes) };
     }
 
+    // Form fields such as "id=7&to=sam%40example.org", as [name, value] pairs.
+    function parseFields(text) {
+      const parts = text.split('&');
+      return parts.length > 1 && !/\s/.test(text) && parts.every(part => /^[\w.~%[\]-]+=/.test(part)) ? [...new URLSearchParams(text)] : null;
+    }
+
+    function readFields(fields, format, depth) {
+      const names = fields.map(([name]) => name);
+      const mailgun = ['d', 'h', 'i', 'r'].every(name => names.includes(name)) && /^[\da-f]{32}$/.test(fields.find(([name]) => name === 'h')[1]);
+      const rows = fields.flatMap(([name, value]) => rowsOf({ [name]: value }, depth)
+        .map(row => mailgun && !mailgunFields.includes(name) ? { ...row, note: 'Added by the sender' } : row));
+      return { format: mailgun ? 'Mailgun' : format, rows };
+    }
+
     function decodeToken(token, depth = 0) {
       if (token.length < 8) return null;
       const parts = token.split('.');
@@ -1166,13 +1333,18 @@
         if (jwt) return jwt;
       }
       for (const [format, bytes] of [['Base64', fromBase64(token)], ['Hex', fromHex(token)]]) {
-        const text = bytes && readText(bytes);
+        const unpacked = bytes && inflate(bytes);
+        const text = bytes && readText(unpacked || bytes);
         if (!text) continue;
+        const compressed = Boolean(unpacked);
         const data = parseJson(text);
-        if (data) return { format, rows: rowsOf(data, depth), kumo: data['_@_'] === '\\_/' };
-        if (!looksReadable(text)) continue;
+        if (data) return { format, compressed, rows: rowsOf(data, depth), kumo: data['_@_'] === '\\_/' };
+        const fields = parseFields(text);
+        if (fields) return { compressed, ...readFields(fields, format, depth) };
+        // Compressed data has a checksum, so what it holds isn't there by chance.
+        if (!compressed && !looksReadable(text)) continue;
         const inner = depth < maxDepth ? decodeToken(text.trim(), depth + 1) : null;
-        return inner || { format, text, rows: [{ label: 'Text', key: '', value: text }] };
+        return inner || { format, compressed, text, rows: [{ label: 'Text', key: '', value: text }] };
       }
       return null;
     }
@@ -1185,7 +1357,9 @@
     }
 
     function scan(value) {
-      const text = value.replace(/%(2b|2f|3d)/gi, code => decodeURIComponent(code)).trim();
+      // Spaces inside a link's angle brackets come from folding and don't count (RFC 2369).
+      const text = value.replace(/<\s*(?:https?|mailto):[^<>]*>/gi, link => link.replace(/\s+/g, ''))
+        .replace(/%(2b|2f|3d)/gi, code => decodeURIComponent(code)).trim();
       const found = [];
       for (const [run] of text.matchAll(/[\w+\/.-]+={0,2}(?:\s+[\w+\/.-]+={0,2})*/g)) {
         // A long token is folded over several lines, so try the run without its spaces before each word on its own.
@@ -1219,8 +1393,8 @@
       return { ...item, format: 'Momentum', rows, whole: true };
     }
 
-    // What the encoded parts of a header hold, as { format, rows: [{ label, value, note, time, sealed }], whole }.
-    // format is JWT, Base64, Hex, KumoMTA or Momentum; whole means the entire value was one token.
+    // What the encoded parts of a header hold, as { format, rows: [{ label, value, note, time, sealed }], whole, compressed }.
+    // format is JWT, Base64, Hex, KumoMTA, Momentum or Mailgun; whole means the entire value was one token.
     function decode(name, value) {
       const text = decodeMimeWords(String(value));
       return scan(text).map(found => {
@@ -1231,7 +1405,7 @@
         // The marker is the least interesting part, so it goes last.
         rows.sort((a, b) => (a.label === '_@_') - (b.label === '_@_'));
         if (rows.length > maxRows) rows.splice(maxRows, Infinity, { label: '…', value: `${rows.length - maxRows} more values` });
-        return { format: item.format, rows, whole: Boolean(item.whole), encrypted: Boolean(item.encrypted) };
+        return { format: item.format, rows, whole: Boolean(item.whole), encrypted: Boolean(item.encrypted), compressed: Boolean(item.compressed) };
       });
     }
 

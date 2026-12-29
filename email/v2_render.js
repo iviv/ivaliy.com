@@ -2516,8 +2516,15 @@ function headerLocalTime(field) {
 
 const encodedTitles = {
     JWT: 'Decoded JWT, signature not checked', Base64: 'Decoded from Base64', Hex: 'Decoded from hex',
-    KumoMTA: 'Decoded KumoMTA tag', Momentum: 'Decoded Momentum tag'
+    KumoMTA: 'Decoded KumoMTA tag', Momentum: 'Decoded Momentum tag', Mailgun: 'Decoded Mailgun token'
 };
+
+function encodedTitle(item) {
+    if (item.encrypted) return 'Decoded JWT, contents encrypted';
+    return item.compressed && /^(Base64|Hex)$/.test(item.format) ? `Decoded from compressed ${formatName(item.format)}` : encodedTitles[item.format];
+}
+
+const formatName = format => format === 'Hex' ? 'hex' : format === 'Mailgun' ? 'Mailgun token' : format;
 
 // A value that is one encoded token reads as its contents in the closed row, the way encoded subjects do.
 function encodedPreview(field) {
@@ -2529,8 +2536,7 @@ function encodedPreview(field) {
 function encodedChip(field) {
     const [first] = field.encoded;
     if (!first) return '';
-    const format = first.format === 'Hex' ? 'hex' : first.format;
-    return `<span class="hdr-hop">${first.whole ? 'Decoded' : `Contains ${format}`}</span>`;
+    return `<span class="hdr-hop">${first.whole ? 'Decoded' : `Contains ${formatName(first.format)}`}</span>`;
 }
 
 function encodedRow(row, query) {
@@ -2565,7 +2571,7 @@ function headerRow(field, { coverage, issues, query, hop, unused }) {
                 ${badge ? `<p class="hdr-note">${badge.label}.</p>` : ''}
                 ${unused ? `<p class="hdr-note">Not used as a result at delivery. ${escapeHtml(DeliveryRecords.explain(unused))}</p>` : ''}
                 ${field.encoded.map(item => `<div class="hdr-encoded">
-                    <p class="tech-label">${item.encrypted ? 'Decoded JWT, contents encrypted' : encodedTitles[item.format]}</p>
+                    <p class="tech-label">${encodedTitle(item)}</p>
                     ${detailRows(item.rows.map(row => encodedRow(row, query)))}
                 </div>`).join('')}
                 <pre class="tech-value code hdr-full" data-copy="${escapeHtml(field.name + ': ' + field.value)}">${escapeHtml(field.raw)}</pre>
