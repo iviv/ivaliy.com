@@ -4283,7 +4283,7 @@ td > .check-note:first-child {
 
 .marked-dot { flex: none; width: 8px; height: 8px; margin: 7px 4px 0; border-radius: 50%; background: var(--faint); }
 
-/* --- Map: the email in the middle, its domains around it, and the networks on the outside --- */
+/* --- Map: the email in the middle and a line to each name in it, with who runs it --- */
 #section-map { margin: 0; padding: 0; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
 #section-map:has([aria-expanded="true"].section-toggle) { display: block; }
 #section-map .section-body { padding: 4px 0 28px; }
@@ -4291,30 +4291,28 @@ td > .check-note:first-child {
 .star {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 136px) minmax(0, 1fr) 92px minmax(0, 1fr) minmax(0, 136px);
-    column-gap: 40px;
+    grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1fr);
+    column-gap: 76px;
     align-items: center;
 }
 
-.star.is-one-sided { grid-template-columns: minmax(0, 200px) minmax(0, 320px) 92px; justify-content: center; column-gap: 72px; }
-.star-names.is-left { margin-right: 30px; }
-.star-names.is-right { margin-left: 30px; }
-.star > :not(.star-lines) { position: relative; }
+.star.is-one-sided { grid-template-columns: minmax(0, 380px) 88px; justify-content: center; }
 .star-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.star-lines line { stroke: color-mix(in srgb, var(--text-color) 34%, var(--container-bg)); stroke-width: 1.5; }
-.star-lines circle { fill: color-mix(in srgb, var(--text-color) 46%, var(--container-bg)); }
-.star-lines line.is-claimed { stroke-dasharray: 4 5; }
-.star-lines line.is-picked { stroke: var(--accent-color); stroke-width: 2.5; }
-.star-lines circle.is-picked { fill: var(--accent-color); }
+.star-lines path { fill: none; stroke: color-mix(in srgb, var(--text-color) 46%, var(--container-bg)); stroke-width: 1.25; }
+.star-lines circle { fill: var(--container-bg); stroke: color-mix(in srgb, var(--text-color) 70%, var(--container-bg)); stroke-width: 1.5; }
+.star-lines path.is-claimed { stroke-dasharray: 3 4; }
+.star-lines path.is-picked { stroke: var(--accent-color); stroke-width: 2.25; stroke-dasharray: none; }
+.star-lines circle.is-picked { fill: var(--accent-color); stroke: var(--accent-color); }
 
 .star-hub {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
-    width: 92px;
-    height: 92px;
+    gap: 3px;
+    width: 88px;
+    height: 88px;
     border: 2px solid var(--accent-color);
     border-radius: 50%;
     background: var(--container-bg);
@@ -4322,64 +4320,89 @@ td > .check-note:first-child {
     color: var(--heading);
 }
 
-.star-names h4 { margin: 18px 0 6px; }
-.star-names h4:first-child { margin-top: 0; }
-.star-names ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.star-names { position: relative; }
+.star-names.is-left { text-align: right; }
+.star-names h4,
+.star-names h4 + .star-shared { margin: 0; padding-inline: 12px; }
+.star-names.is-left h4 { justify-content: flex-end; }
+.star-names h4 { font-size: var(--text-s); font-weight: 600; line-height: 1.4; color: var(--heading); }
+.star-names h4::after { display: none; }
+.star-names ul + h4 { margin-top: 22px; }
+.star-names ul { display: grid; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; }
+.star-shared,
 .star-more { font-size: var(--text-xs); color: var(--muted); }
+.star-more { padding: 4px 12px; }
 
-.star-node,
-.star-net {
+.star-node {
     display: grid;
-    gap: 1px;
     width: 100%;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
+    padding: 6px 12px 7px;
+    border: 0;
     border-radius: var(--radius-sm);
-    background: var(--container-bg);
+    background: none;
     font: inherit;
     font-size: var(--text-xs);
-    line-height: 1.4;
-    text-align: left;
-    color: var(--text-color);
+    line-height: 1.45;
+    text-align: inherit;
+    color: var(--muted);
     overflow-wrap: anywhere;
+    cursor: pointer;
 }
 
-.star-node { cursor: pointer; }
-.star-node.is-claimed { border-style: dashed; }
-.star-node:hover { border-color: var(--accent-color); }
-.star-node[aria-pressed="true"],
-.star-net.is-picked { border-color: var(--accent-color); box-shadow: inset 0 0 0 1px var(--accent-color); }
-.star-role { color: var(--muted); }
+.star-node:hover { background: var(--surface-2); }
+.star-node[aria-pressed="true"] { background: color-mix(in srgb, var(--accent-color) 11%, var(--container-bg)); }
 .star-host,
 .star-via,
 .star-ip { font-family: var(--font-mono); }
-.star-host { color: var(--heading); }
-.star-lead { display: grid; margin-top: 3px; color: var(--muted); }
+.star-host { font-size: var(--text-s); font-weight: 600; line-height: 20px; letter-spacing: -0.02em; color: var(--heading); }
+.star-sub { font-weight: 400; color: var(--text-color); }
+.star-via,
+.star-ip { letter-spacing: -0.02em; }
 .star-lead b { font-weight: 600; color: var(--accent-text); }
+.star-lead .star-ip { color: var(--text-color); }
 .star-lead .is-warn { color: var(--warn-text); }
-.star-owner { display: none; }
-.star-nets { display: grid; gap: 16px; }
-.star-net { background: var(--surface-2); }
-.star-net b { font-weight: 600; color: var(--heading); }
-.star-carrier { color: var(--muted); }
 
-.star-detail { margin: 24px 0 16px; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: var(--radius); scroll-margin: 60px 0 16px; }
-.star-detail h4 { margin: 0 0 4px; }
-.star-detail p { margin: 0; font-size: var(--text-s); }
-.star-detail pre + *, .star-detail ul + h4 { margin-top: 14px; }
-/* The arrow stays with its answer when both move below a long command. */
-.star-result { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
-.star-detail .explain-answer { flex-direction: column; gap: 0; overflow-wrap: anywhere; }
+/* The picked name, and the commands that lead to it: what each finds on the left, the command and its answer on the right. */
+.star-detail:empty { display: none; }
+.star-detail { margin: 28px 0 20px; padding-top: 20px; border-top: 2px solid var(--heading); }
+.star-detail h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0; font-size: var(--text-m); }
+.star-detail h4::after { display: none; }
+.star-detail h4 .star-host { font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; }
+.star-detail h4 .star-role { font-size: var(--text-s); font-weight: 400; color: var(--muted); }
+.star-detail > p { margin: 2px 0 14px; font-size: var(--text-s); color: var(--muted); }
+.star-steps { margin: 0; padding: 0; list-style: none; }
+.star-step { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 4px 32px; padding: 11px 0; border-top: 1px solid var(--line); font-size: var(--text-xs); line-height: 1.6; }
+.star-step h5 { display: flex; gap: 10px; margin: 0; font-size: var(--text-s); font-weight: 500; line-height: 1.5; color: var(--heading); }
+.step-number { min-width: 1ch; font-variant-numeric: tabular-nums; color: var(--muted); }
+.star-step h5:not(:has(.step-number)) { padding-left: calc(1ch + 10px); }
+.star-step .spf-dns-cmd { display: block; width: fit-content; max-width: 100%; font-size: var(--text-xs); color: var(--heading); }
+.cmd-quiet { color: var(--muted); }
+.star-step ul { margin: 2px 0 0; padding: 0; list-style: none; }
+.star-step li { display: grid; grid-template-columns: 68px minmax(0, 1fr); color: var(--text-color); overflow-wrap: anywhere; }
+.star-step li > :only-child,
+.star-step li:not(:has(> *)) { grid-column: 1 / -1; }
+.star-step li:is(.step-type, .step-note, .status-fail) { display: block; }
+.step-type,
+.step-note { color: var(--muted); }
+.star-step code { padding: 0; border: 0; background: none; font-size: inherit; color: var(--accent-text); }
 
-/* No room for lines: a list under the email, and each name says which network it's on. */
+/* No room for lines: a list under the email, and a picked name opens in place. */
 @media (max-width: 980px) {
     .star,
     .star.is-one-sided { display: flex; flex-direction: column; align-items: stretch; }
-    .star-lines,
-    .star-nets { display: none; }
+    .star-lines { display: none; }
     .star-hub { order: -1; flex-direction: row; gap: 8px; width: fit-content; height: auto; padding: 6px 14px; border-radius: 99px; }
-    .star-names[class] { margin: 0 0 0 20px; padding: 14px 0 2px 18px; border-left: 2px solid var(--line); }
+    .star-names.is-left h4 { justify-content: flex-start; }
+    .star-names[class] { padding: 18px 0 0; margin-left: 20px; border-left: 1.5px solid var(--line); text-align: left; }
     .star-names li { position: relative; }
-    .star-names li::before { content: ''; position: absolute; top: 20px; left: -18px; width: 18px; border-top: 2px solid var(--line); }
-    .star-owner { display: block; color: var(--muted); }
+    .star-names li::before { content: ''; position: absolute; top: 34px; left: -5px; width: 7px; height: 7px; border: 1.5px solid var(--faint); border-radius: 50%; background: var(--container-bg); }
+    .star-names p + ul > li::before { top: 13px; }
+    .star-names li:has([aria-pressed="true"])::before { border-color: var(--accent-color); background: var(--accent-color); }
+    .star-names li li::before { display: none; }
+    .star-more::before { display: none; }
+    .star-detail { margin: 8px 0 16px; padding: 0 0 0 12px; border: 0; }
+    .star-detail h4 { display: none; }
+    .star-detail ul { display: block; }
+    .star-step { grid-template-columns: minmax(0, 1fr); }
+    .star-step h5:not(:has(.step-number)) { padding-left: 0; }
 }

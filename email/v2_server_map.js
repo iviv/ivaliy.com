@@ -170,22 +170,22 @@
       const names = [name, ...aliases];
       return [...aliases.map((alias, index) => ({ from: names[index], type: 'CNAME', to: alias })), ...ends.map(end => ({ from: names.at(-1), type, to: end }))];
     };
-    const follow = ({ name, type = 'A', aliases, ips, error }) => { if (!isIpv4(name)) steps.push({ command: dig(name, type), answers: lines(name, aliases, ips, type), error }); };
+    const follow = (title, { name, type = 'A', aliases, ips, error }) => { if (!isIpv4(name)) steps.push({ title, command: dig(name, type), answers: lines(name, aliases, ips, type), error }); };
     if (node.type === 'MX') {
-      steps.push({ command: dig(node.name, 'MX'), answers: lines(node.name, result.aliases, result.exchanges.map(item => item.host), 'MX'), error: result.error });
-      result.exchanges.forEach(follow);
+      steps.push({ title: result.count > 1 ? 'Mail servers' : 'Mail server', command: dig(node.name, 'MX'), answers: lines(node.name, result.aliases, result.exchanges.map(item => item.host), 'MX'), error: result.error });
+      result.exchanges.forEach((item, index) => follow(result.exchanges.length > 1 ? `IP of server ${index + 1}` : 'IP of that server', item));
     } else if (node.type === 'IP') {
       const ip = safeIp(node.ip);
-      if (ip) steps.push({ command: `dig +short @1.1.1.1 -x ${ip}`, answers: result.reverse ? [{ from: ip, type: 'PTR', to: result.reverse }] : [] });
-      if (result.forward) follow(result.forward);
+      if (ip) steps.push({ title: 'Name of the IP', command: `dig +short @1.1.1.1 -x ${ip}`, answers: result.reverse ? [{ from: ip, type: 'PTR', to: result.reverse }] : [] });
+      if (result.forward) follow(result.reverse ? 'IP of that name' : 'IP of the name it uses', result.forward);
       // Each SPF record on the way to the rule that allows the IP, with the part that matched.
-      for (const { domain, mechanism } of node.spf) if (clean(domain)) steps.push({ command: `dig +short @1.1.1.1 ${clean(domain)} TXT`, answers: mechanism ? [{ from: domain, type: 'SPF', to: mechanism }] : [] });
+      for (const [index, { domain, mechanism }] of node.spf.entries()) if (clean(domain)) steps.push({ title: index ? 'SPF record it points to' : 'SPF record', command: `dig +short @1.1.1.1 ${clean(domain)} TXT`, answers: mechanism ? [{ from: domain, type: 'SPF', to: mechanism }] : [] });
     } else {
-      follow({ name: node.name, aliases: result.aliases, ips: result.ips, error: result.error });
+      follow('IP of the name', { name: node.name, aliases: result.aliases, ips: result.ips, error: result.error });
     }
     for (const owner of result.owners) {
       const ip = safeIp(owner.ips[0]);
-      if (ip) steps.push({ command: `whois -h whois.cymru.com " -v ${ip}"`, answers: owner.name === 'Unknown network' ? [] : [{ from: ip, type: owner.asn ? 'AS' + owner.asn : 'network', to: owner.carrier || owner.name }],
+      if (ip) steps.push({ title: result.owners.length > 1 ? `Network of ${ip}` : 'Network of the IP', command: `whois -h whois.cymru.com " -v ${ip}"`, answers: owner.name === 'Unknown network' ? [] : [{ from: ip, type: owner.asn ? 'AS' + owner.asn : 'network', to: owner.carrier || owner.name }],
         note: owner.carrier && owner.carrier !== owner.name ? `Registered to ${owner.name}` : null });
     }
     return steps;
