@@ -1232,7 +1232,7 @@ function glanceChecks(email) {
     const issues = HeaderInsights.anomalies(fields, { delivery: DeliveryRecords.assess(email) });
     for (const issue of issues) {
         if (issue.kind === 'forged-results') add('fail', 'A results header may be forged', 'section-headers', { label: 'Suspicious' });
-        else if (issue.kind === 'forged-hop') add('fail', 'Part of its delivery history is faked, to look like your provider wrote it', 'section-headers', { label: 'Suspicious' });
+        else if (issue.kind === 'forged-hop') add('fail', 'Part of its delivery history is faked, to look like your provider wrote it', 'section-relay', { label: 'Suspicious' });
         else add('warn', `${issue.indexes.length} ${fields.find(field => field.index === issue.indexes[0])?.name || issue.key} headers, where there should be one`, 'section-headers');
     }
     if (!issues.length) add('ok', 'No forged or repeated headers', 'section-headers');
@@ -1690,6 +1690,7 @@ async function buildReport() {
             ];
             lines.push(`  ${parts[0].padEnd(12)} ${parts.slice(1).filter(Boolean).join('  ')}`);
         }
+        for (const step of route.forged) lines.push(`  Left out: a forged header claiming ${step.host} took it from ${[step.from, step.ip && normalizeIp(step.ip)].filter(Boolean).join(' ') || 'an unnamed server'}`);
         const entry = route.steps.find(step => step.entry);
         if (entry?.ip) {
             // The owner lookup is normally cached already; don't hold the copy up waiting for it.
@@ -2756,7 +2757,8 @@ function traceHeaders(email) {
 }
 
 // Facts from other headers that place the hops: the client IP your provider checked SPF against
-// (where it took the message from outside), and Microsoft's delayed-delivery flag.
+// (where it took the message from outside), Microsoft's delayed-delivery flag, and the Received headers the
+// sender wrote in your provider's name.
 function relayHints(email) {
     const values = name => [getHeaderValue(email.headers, name)].flat().filter(value => typeof value === 'string');
     // Only records a receiving server wrote: a sender could name any IP.
@@ -2765,8 +2767,13 @@ function relayHints(email) {
         trusted('authentication-results').map(value => value.match(/\bsender IP is ([0-9a-fA-F:.]+)/i)?.[1] ||
             value.match(/\bsmtp\.remote-ip\s*=\s*([0-9a-fA-F:.]+)/i)?.[1]).find(Boolean) || null;
     const delayedDelivery = values('X-MS-DelayedDelivery').some(value => /^\s*true\b/i.test(value));
-    return { clientIp, delayedDelivery };
+    const { forgedHops, hops } = DeliveryRecords.assess(email);
+    const forged = new Set(forgedHops.map(hop => squashSpaces(hops.find(entry => entry.index === hop.index)?.value)));
+    return { clientIp, delayedDelivery, forged };
 }
+
+// The same header read by two parsers, folded differently, matches once its spaces are evened out.
+const squashSpaces = value => String(value || '').replace(/\s+/g, ' ').trim();
 
 function displayRelay(trace, dateHeader, hints = {}) {
     const container = document.getElementById('relay-output');
@@ -2796,10 +2803,11 @@ function displayRelay(trace, dateHeader, hints = {}) {
 
     relayState.route = buildRoute(dto.hops, Array.isArray(dateHeader) ? dateHeader[0] : dateHeader, hints);
     relayState.spfIp = null;
-    const { steps, total } = relayState.route;
+    const { steps, total, forged } = relayState.route;
     relayState.selected = (relayState.route.groups.length > 1 ? relayState.route.groups.at(-1).steps[0] : steps.at(-1))?.index;
     const hops = steps.filter(step => step.source === 'Received').length;
-    if (steps.length) relayState.finding = countOf(hops, 'hop') + (total === null ? '' : ` in ${formatDuration(total, false)}`);
+    if (steps.length) relayState.finding = countOf(hops, 'hop') + (total === null ? '' : ` in ${formatDuration(total, false)}`) + (forged.length ? `, plus ${forged.length} forged` : '');
+    if (forged.length) setSectionStatus('section-relay', 'fail');
     renderRelay();
 }
 
@@ -2848,11 +2856,15 @@ function organizationOf(host) {
 }
 
 function buildRoute(hops, dateHeader, hints = {}) {
-    const recorded = [...hops].reverse().map(hop => ({
+    const read = [...hops].reverse().map(hop => ({
         host: hop.by || 'Unknown server', org: organizationOf(hop.by), source: hop.source || 'Received',
         from: hop.from, ip: hop.ip, helo: hop.helo, protocol: hop.with, tls: hop.tls, cipher: hop.cipher,
         timestamp: hop.timestamp || null, date: hop.date, raw: hop.fullHeader, delay: null
     }));
+    // A header the sender wrote in your provider's name is no step, and whatever sits below it came from the sender too.
+    const real = read.findLastIndex(step => hints.forged?.has(squashSpaces(step.raw))) + 1;
+    const forged = read.slice(0, real);
+    const recorded = read.slice(real);
     // A server without a domain (an ID or internal name) is usually the one the next server names
     // as its sender; otherwise it belongs to the network around it.
     recorded.forEach((step, position) => {
@@ -2905,7 +2917,7 @@ function buildRoute(hops, dateHeader, hints = {}) {
     const dated = steps.filter(step => step.timestamp);
     const days = new Set([...dated, ...(sent ? [sent] : [])].map(step => new Date(step.timestamp).toDateString()));
     return {
-        steps, groups, sent, multiDay: days.size > 1,
+        steps, groups, forged, sent, multiDay: days.size > 1,
         total: dated.length > 1 ? (dated.at(-1).timestamp - dated[0].timestamp) / 1000 : null,
         zone: dated.length ? new Date(dated[0].timestamp).toLocaleTimeString([], { timeZoneName: 'short' }).split(' ').pop() : null
     };
@@ -3020,7 +3032,7 @@ function renderRouteView(route) {
     let html = `<p class="relay-caption">Oldest first${route.zone ? ` · times in your time zone (${escapeHtml(route.zone)})` : ''}</p><ol class="route">`;
     route.groups.forEach((group, groupIndex) => {
         if (groupIndex && groupIndex === route.groups.length - 1) {
-            html += `<li class="route-boundary"><span>Your provider recorded the steps below this line. The ones above were written by earlier servers and can't be checked.</span></li>`;
+            html += `<li class="route-boundary"><span>Your provider recorded the steps below this line. The ones above come from the sending side and can't be checked.</span></li>`;
         }
         html += `<li class="route-org">${orgLabel(group, groupIndex, route)}</li>`;
         if (!groupIndex && route.sent) {
@@ -3047,7 +3059,33 @@ function renderRouteView(route) {
                 </li>`;
         }
     });
-    return html + '</ol>';
+    return html + '</ol>' + forgedHops(route);
+}
+
+// Received headers the sender made up. They stay visible, because the names in them are what people ask about.
+function forgedHops(route) {
+    const { forged, steps } = route;
+    if (!forged.length) return '';
+    const one = forged.length === 1;
+    const claimed = forged.at(-1).host;
+    const handedOver = steps.find(step => step.source === 'Received')?.from;
+    const names = forgedNames(route).map(({ name }) => `<code>${breakable(name)}</code>`).join(' or ');
+    return `<section class="route-forged">
+        <h4>${statusIcon('fail', 15)}<span>${one ? 'Forged hop' : 'Forged hops'}, left out of the route</span></h4>
+        <p>The sender wrote ${one ? 'this Received header' : 'these Received headers'}. ${one ? 'It claims' : 'The newest one claims'} <code>${breakable(claimed)}</code> already had the message before
+            ${handedOver ? `<code>${breakable(handedOver)}</code> handed it over` : 'it arrived'}, which can't happen.${names ? ` It's no evidence that ${names} had anything to do with this email.` : ''}</p>
+        ${[...forged].reverse().map(step => `<pre class="tech-value code">${escapeHtml(`${step.source}: ${step.raw}`)}</pre>`).join('')}
+    </section>`;
+}
+
+// The outside names in forged headers, each with the IP claimed for it.
+function forgedNames(route) {
+    const names = new Map();
+    for (const step of route?.forged || []) {
+        const name = [step.from, step.helo].map(value => value?.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase()).find(value => registrableDomain(value));
+        if (name && !names.has(name)) names.set(name, step.ip && normalizeIp(step.ip));
+    }
+    return [...names].map(([name, ip]) => ({ name, ip }));
 }
 
 // Inside a lane the network is already named, so long hosts drop that suffix
@@ -3094,7 +3132,7 @@ function renderPathMap(route) {
                 ${delayBadge(group.steps[0])}${hopChips(group.steps[0])}
             </div>`).join('')}</div>`;
     }
-    return html + `<div class="map-detail">${renderMapDetail(route)}</div>`;
+    return html + `<div class="map-detail">${renderMapDetail(route)}</div>` + forgedHops(route);
 }
 
 function renderMapDetail(route) {
@@ -3126,6 +3164,9 @@ function hopSentence(step, route) {
     if (step.source === 'Reported') {
         return `No Received header of its own: ${code(step.reportedBy)} named it as the server that handed the message over${step.ip ? `, from ${code(normalizeIp(step.ip))}` : ''}.`;
     }
+    if (route.forged.includes(step)) {
+        return `It claims ${code(step.host)} took the message from ${step.from ? code(step.from) : 'a server that gave no name'}${step.ip ? ` at ${code(normalizeIp(step.ip))}` : ''}${step.timestamp ? `, ${escapeHtml(formatDateTime(step.timestamp))}` : ''}.`;
+    }
     const parts = [];
     parts.push(step.source === 'X-Received' ? `An internal step inside the provider (an X-Received header), at ${code(step.host)}.`
         : `${code(step.host)} took the message from ${step.from ? code(step.from) : 'a server that gave no name'}${step.ip ? ` at ${code(normalizeIp(step.ip))}` : ''}.`);
@@ -3146,18 +3187,20 @@ function hopSentence(step, route) {
 
 function hopsWalkthrough(route) {
     const email = currentEmail;
-    const received = route.steps.filter(step => step.source === 'Received').length;
-    const internal = route.steps.filter(step => step.source === 'X-Received').length;
+    const all = [...route.forged, ...route.steps];
+    const received = all.filter(step => step.source === 'Received').length;
+    const internal = all.filter(step => step.source === 'X-Received').length;
     const entry = route.steps.find(step => step.entry);
     const hints = email ? relayHints(email) : {};
     const delivery = email ? DeliveryRecords.assess(email) : null;
     const ownerIp = entry?.ip || route.steps.find(step => step.ip && ipScope(step.ip) === 'public')?.ip;
     const gaps = route.steps.filter(step => typeof step.delay === 'number');
     const longest = gaps.length ? gaps.reduce((a, b) => (Math.abs(b.delay) > Math.abs(a.delay) ? b : a)) : null;
-    // Received lines the sender wrote to look like the receiving server's, matched by their text.
-    const squash = value => String(value || '').replace(/\s+/g, ' ').trim();
-    const forged = new Set((delivery?.forgedHops || []).map(hop => squash(delivery.hops.find(entry => entry.index === hop.index)?.value)));
-    const isForged = step => step.source === 'Received' && forged.has(squash(step.raw));
+    const isForged = step => route.forged.includes(step);
+    // The newest forged header is the one that gives itself away. The ones below it came along with it.
+    const whyForged = step => step === route.forged.at(-1)
+        ? 'it sits below the step where the receiving server took the message from outside, yet claims that server.'
+        : 'it sits below a forged header, so it was in the message before any real server added one.';
     const steps = [
         explainStep(1, 'Read the Received headers', [rfcLink(5321, '4.4'), rfcLink(5322, '3.6.7')], `
             <p>Every server that accepts a message adds a ${term('received header', 'Received header')} above the ones already there, so they're read
@@ -3169,10 +3212,10 @@ function hopsWalkthrough(route) {
             <p>In <code>from X (Y [IP])</code>, <code>X</code> is the name the other server gave for itself (its ${term('helo', 'HELO')}), <code>Y</code>
             usually the reverse DNS name of its address, and <code>IP</code> the address this server saw connecting: the one part the
             other side can't make up. <code>with</code> names the protocol: ESMTPS and ESMTPSA mean the connection was encrypted.</p>
-            <ol class="explain-rules">${route.steps.map(step => `
+            <ol class="explain-rules">${all.map(step => `
                 <li class="explain-rule${step.entry ? ' is-matched' : isForged(step) ? ' is-error' : ''}">
-                    <div class="explain-rule-head"><b>${step.index}.</b> <code>${breakable(step.host)}</code>${step.org ? ` <span class="explain-muted">${escapeHtml(step.org)}</span>` : ''}${step.entry ? pill('status-pass', 'Entered your provider') : ''}${isForged(step) ? pill('status-fail', 'Forged') : ''}</div>
-                    <p>${hopSentence(step, route)}${isForged(step) ? ' <b>The sender wrote this line:</b> it sits below the step where the receiving server took the message from outside, yet claims that server.' : ''}</p>
+                    <div class="explain-rule-head">${step.index ? `<b>${step.index}.</b> ` : ''}<code>${breakable(step.host)}</code>${step.org ? ` <span class="explain-muted">${escapeHtml(step.org)}</span>` : ''}${step.entry ? pill('status-pass', 'Entered your provider') : ''}${isForged(step) ? pill('status-fail', 'Forged') : ''}</div>
+                    <p>${hopSentence(step, route)}${isForged(step) ? ` <b>The sender wrote this line:</b> ${whyForged(step)}` : ''}</p>
                     ${step.raw && step.source !== 'Reported' ? `<pre class="tech-value code explain-signed-data">${escapeHtml(`${step.source}: ${step.raw}`)}</pre>` : ''}
                 </li>`).join('')}</ol>`),
         explainStep(3, 'Where your provider took it from outside', [rfcLink(7208, '9.1'), rfcLink(8601, '2.7.2')], `
@@ -3198,6 +3241,7 @@ function hopsWalkthrough(route) {
                 : '<p>No public sending address to look up.</p>'}`),
         explainStep(6, 'Timing', [], `
             <p>${route.total !== null ? `From the first to the last dated step took ${escapeHtml(formatDuration(route.total, false))}.` : 'Too few steps have dates to time the route.'}
+            ${route.forged.length ? 'Forged headers aren\'t counted.' : ''}
             ${route.sent ? `The Date header, set when the sender's software marked the message ready, says ${escapeHtml(hopTime(route.sent, route))}.` : ''}
             ${longest ? `The longest gap is ${escapeHtml(formatDuration(longest.delay))}, before step ${longest.index}.` : ''}
             ${gaps.some(step => step.delay < 0) ? 'Some gaps are negative: those servers\' clocks disagree, which is common and harmless.' : ''}</p>`)
@@ -3420,7 +3464,10 @@ function mapCompany(node, result) {
 // Every name on the way from this one to its IPs, one per line.
 function mapChain(node, result) {
     const line = (host, ips = []) => `<span class="star-via"><span class="star-arrow" aria-hidden="true">→</span> ${mapHost(host)}${ips[0] ? ` <span class="star-place">${escapeHtml(ips[0])}</span>` : ''}</span>`;
-    if (node.type === 'IP') return !result.confirmed && node.says ? `<span>Calls itself <span class="star-via">${breakable(node.says)}</span></span>` : '';
+    if (node.type === 'IP') {
+        return (result.confirmed ? result.forward.aliases.map(alias => line(alias)).join('') : '')
+            + (node.says && node.says !== result.confirmed ? `<span>Calls itself <span class="star-via">${breakable(node.says)}</span></span>` : '');
+    }
     if (node.type !== 'MX') return result.aliases.map(alias => line(alias)).join('');
     const servers = result.exchanges.map(({ host, aliases, ips }) => [host, ...aliases].map((name, index, names) => line(name, index === names.length - 1 ? ips : [])).join(''));
     const more = result.count - result.exchanges.length;
@@ -3464,7 +3511,8 @@ function mapSide(side) {
         const nodes = mapState.nodes.filter(node => node.group === id);
         if (!nodes.length) return '';
         const more = mapState.more[id] || 0;
-        return `<h4>${group.title}</h4><ul>${nodes.map(mapNode).join('')}${more ? `<li class="star-more">and ${more} more, not looked up</li>` : ''}</ul>`;
+        const leftOut = id === 'sending' ? forgedNames(relayState.route).filter(({ name }) => !mapState.nodes.some(node => node.name === name)) : [];
+        return `<h4>${group.title}</h4><ul>${nodes.map(mapNode).join('')}${leftOut.map(({ name, ip }) => `<li class="star-more"><span class="star-via">${mapHost(name)}</span>${ip ? ` (<span class="star-via">${escapeHtml(ip)}</span>)` : ''} is left out: only a forged header names it</li>`).join('')}${more ? `<li class="star-more">and ${more} more, not looked up</li>` : ''}</ul>`;
     }).join('');
 }
 
@@ -3481,7 +3529,10 @@ function mapStep(step, index) {
 
 function mapSentence(node, result) {
     if (node.type === 'IP') {
-        const says = result && !result.confirmed && node.says ? ` It calls itself <code>${breakable(node.says)}</code>, but DNS doesn't confirm that name.` : '';
+        const other = result && node.says && node.says !== result.confirmed;
+        const alias = result?.confirmed && result.forward.aliases.findLast(name => registrableDomain(name) !== registrableDomain(result.confirmed));
+        const says = (other ? ` It calls itself <code>${breakable(node.says)}</code>${result.confirmed ? '' : ', but DNS doesn\'t confirm that name'}.` : '')
+            + (alias ? ` Its DNS name is an alias, so whoever runs <code>${breakable(registrableDomain(alias) || alias)}</code> decides which servers use it.` : '');
         return `This server handed the message to the receiving side${node.spf.length ? `, and the SPF record at <code>${breakable(node.spf.at(-1).domain)}</code> allows its IP` : ''}.${says}`;
     }
     if (node.type === 'MX') {
