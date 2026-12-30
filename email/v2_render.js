@@ -3367,8 +3367,7 @@ function mapFinding() {
     if (!mapState?.nodes.length) return 'No domains to show';
     const names = countOf(new Set(mapState.nodes.map(node => node.name)).size, 'name');
     if (!mapState.done) return mapState.started && !network.offline ? 'Looking up…' : `${names} in this email`;
-    const networks = new Set(mapState.nodes.map(node => mapCompany(node, mapState.results.get(node.id)).network).filter(Boolean));
-    return `${names} on ${countOf(networks.size, 'network')}`;
+    return `${names} on ${countOf(mapNetworks(mapState.nodes).length, 'network')}`;
 }
 
 async function loadMap() {
@@ -3418,20 +3417,28 @@ function mapCompany(node, result) {
     return company && sameCompany(company, network) ? { company, network, same: true } : { company, network };
 }
 
+// Every name on the way from this one to its IPs, one per line.
+function mapChain(node, result) {
+    const line = (host, ips = []) => `<span class="star-via"><span class="star-arrow" aria-hidden="true">→</span> ${mapHost(host)}${ips[0] ? ` <span class="star-place">${escapeHtml(ips[0])}</span>` : ''}</span>`;
+    if (node.type === 'IP') return !result.confirmed && node.says ? `<span>Calls itself <span class="star-via">${breakable(node.says)}</span></span>` : '';
+    if (node.type !== 'MX') return result.aliases.map(alias => line(alias)).join('');
+    const servers = result.exchanges.map(({ host, aliases, ips }) => [host, ...aliases].map((name, index, names) => line(name, index === names.length - 1 ? ips : [])).join(''));
+    const more = result.count - result.exchanges.length;
+    return result.aliases.map(alias => line(alias)).join('') + servers.join('') + (more > 0 ? `<span>and ${countOf(more, 'more server')}</span>` : '');
+}
+
+// What a name leads to. The network and IPs are only written here when there's no room for the network's own card.
 function mapLead(node, result) {
-    if (!result) return network.offline ? '' : '<span class="star-lead">Looking up…</span>';
-    const lead = text => `<span class="star-lead">${text}</span>`;
-    if (result.error) return lead('<span class="is-warn">Lookup failed</span>');
-    if (result.missing) return lead('<span class="is-warn">Not in DNS</span>');
-    if (node.type === 'MX' && !result.exchanges.length) return lead('No mail server');
-    if (!result.ips.length) return lead('No address');
-    const more = count => count > 1 ? `<span class="star-extra"> +${count - 1}</span>` : '';
-    const { company, network: carrier, same } = mapCompany(node, result);
-    const who = [company && `<b>${escapeHtml(company)}</b>`, !same && carrier && (company ? `on ${escapeHtml(carrier)}` : `<b>${escapeHtml(carrier)}</b>`)].filter(Boolean).join(' ');
-    const middle = node.type === 'MX' ? `<span class="star-via">${breakable(result.exchanges[0].host)}${more(result.count)}</span>`
-        : node.type === 'IP' && !result.confirmed && node.says ? `<span class="star-says">Calls itself <span class="star-via">${breakable(node.says)}</span></span>` : '';
-    const ip = result.ips[0] === mapName(node) ? '' : ` <span class="star-ip">${escapeHtml(result.ips[0])}</span>`;
-    return `${middle}${lead(`${who}${ip}${node.type === 'MX' ? '' : more(result.ips.length)}`)}`;
+    const warn = text => `<span class="is-warn">${text}</span>`;
+    if (!result) return network.offline ? '' : '<span>Looking up…</span>';
+    if (result.error) return warn('Lookup failed');
+    if (result.missing) return warn('Not in DNS');
+    const chain = mapChain(node, result);
+    if (node.type === 'MX' && !result.exchanges.length) return `${chain}<span>No mail server</span>`;
+    if (!result.ips.length) return `${chain}<span>No address</span>`;
+    const ips = node.type === 'MX' || result.ips[0] === mapName(node) ? [] : result.ips;
+    const { network: carrier, same } = mapCompany(node, result);
+    return `${chain}<span class="star-place">${same || !carrier ? '' : `on ${escapeHtml(carrier)} `}${ips.map(ip => `<span class="star-ip">${escapeHtml(ip)}</span>`).join(' ')}</span>`;
 }
 
 // The sending server's own name, once DNS confirms it.
@@ -3440,12 +3447,16 @@ const mapName = node => mapState.results.get(node.id)?.confirmed || node.name;
 // The registered domain stands out, since that's the part that says whose name it is.
 function mapHost(name) {
     const registered = registrableDomain(name);
-    return registered && name.endsWith('.' + registered) ? `<span class="star-sub">${breakable(name.slice(0, -registered.length))}</span>${breakable(registered)}` : breakable(name);
+    if (!registered || !name.endsWith(registered)) return breakable(name);
+    return `<span class="star-sub">${breakable(name.slice(0, -registered.length))}</span>${registered.length > 26 ? breakable(registered) : `<span class="star-owned">${escapeHtml(registered)}</span>`}`;
 }
 
-function mapNode(node, role) {
+function mapNode(node) {
+    const result = mapState.results.get(node.id);
+    const company = result ? mapCompany(node, result).company : null;
     return `<li><button type="button" class="star-node${node.claimed ? ' is-claimed' : ''}" data-node="${node.id}" aria-pressed="${node.id === mapState.selected}">
-        ${role ? `<span class="star-role">${escapeHtml(node.roles.join(', '))}</span>` : ''}<span class="star-host">${mapHost(mapName(node))}</span>${mapLead(node, mapState.results.get(node.id))}</button></li>`;
+        <span class="star-top"><span class="star-role">${escapeHtml(node.roles.join(', '))}</span>${company ? `<b>${escapeHtml(company)}</b>` : ''}</span>
+        <span class="star-host">${mapHost(mapName(node))}</span>${mapLead(node, result)}</button></li>`;
 }
 
 function mapSide(side) {
@@ -3453,11 +3464,7 @@ function mapSide(side) {
         const nodes = mapState.nodes.filter(node => node.group === id);
         if (!nodes.length) return '';
         const more = mapState.more[id] || 0;
-        // Claims usually all come from one place, so it's said once.
-        const roles = new Set(nodes.map(node => node.roles.join(', ')));
-        const shared = id === 'claims' && roles.size === 1 ? [...roles][0] : null;
-        return `<h4>${group.title}</h4>${shared ? `<p class="star-shared">${escapeHtml(shared)}</p>` : ''}
-            <ul>${nodes.map(node => mapNode(node, !shared)).join('')}${more ? `<li class="star-more">and ${more} more, not looked up</li>` : ''}</ul>`;
+        return `<h4>${group.title}</h4><ul>${nodes.map(mapNode).join('')}${more ? `<li class="star-more">and ${more} more, not looked up</li>` : ''}</ul>`;
     }).join('');
 }
 
@@ -3481,11 +3488,38 @@ function mapSentence(node, result) {
         if (!result?.exchanges.length) return 'Where mail sent to this domain goes.';
         return result.count > 1 ? `Mail sent to this domain goes to one of ${result.count} servers.` : `Mail sent to this domain goes to <code>${breakable(result.exchanges[0].host)}</code>.`;
     }
-    if (node.claimed) return `${node.roles[0]}. The tracker decides where a link really leads, so this is only what the email says.`;
+    if (node.claimed) return `Named ${node.roles[0].replace(/^I/, 'i')}. The tracker decides where a link really leads, so this is only what the email says.`;
     if (node.group === 'loads') return 'Your mail app contacts this server when it shows the images.';
     if (node.group === 'links') return 'A click goes to this server first, which can record it and send you on.';
     return `The domain in the From address, and what it points to.`;
 }
+
+// The networks that a list of names ends up on. IPs used by the same names stay together, so one line can point at them.
+function mapNetworks(nodes) {
+    const networks = new Map();
+    nodes.forEach((node, position) => {
+        for (const owner of mapState.results.get(node.id)?.owners || []) {
+            const known = networks.get(owner.name) || { ...owner, asns: [], positions: [], users: new Map() };
+            known.asns = [...new Set([...known.asns, ...owner.asns])];
+            known.positions.push(position);
+            for (const ip of owner.ips) known.users.set(ip, [...(known.users.get(ip) || []), node.id]);
+            networks.set(owner.name, known);
+        }
+    });
+    const middle = ({ positions }) => positions.reduce((sum, position) => sum + position, 0) / positions.length;
+    return [...networks.values()].sort((a, b) => middle(a) - middle(b));
+}
+
+const networkIps = 8;
+function mapNetworkCard({ name, asns, carrier, users }) {
+    const groups = new Map();
+    for (const [ip, ids] of users) groups.set(ids.join(' '), [...(groups.get(ids.join(' ')) || []), ip]);
+    const numbers = asns.map(asn => `AS${escapeHtml(asn)}`).join(', ');
+    return `<div class="star-net"><b>${escapeHtml(name)}</b>${numbers ? `<span>${numbers}${carrier && !sameCompany(carrier, name) ? ` ${escapeHtml(shortCompany(carrier))}` : ''}</span>` : ''}
+        ${[...groups].map(([ids, ips]) => `<div class="star-ips" data-nodes="${ids}">${ips.slice(0, networkIps).map(ip => `<span class="star-ip">${escapeHtml(ip)}</span>`).join('')}${ips.length > networkIps ? `<span>and ${ips.length - networkIps} more</span>` : ''}</div>`).join('')}</div>`;
+}
+
+const mapNetworkSide = side => mapNetworks(mapState.nodes.filter(node => mapGroups[node.group].side === side)).map(mapNetworkCard).join('');
 
 function mapDetail() {
     const node = mapState.nodes.find(item => item.id === mapState.selected);
@@ -3512,9 +3546,10 @@ function renderMap() {
         ${network.offline ? `<p class="note">${offlineVerdict('Only the names in the email are shown, not where they lead.')}</p>` : ''}
         <div class="star${right ? '' : ' is-one-sided'}">
             <svg class="star-lines" aria-hidden="true" focusable="false"></svg>
+            <div class="star-nets is-left">${mapNetworkSide('left')}</div>
             <div class="star-names is-left">${mapSide('left')}</div>
             <div class="star-hub">${fileIcon}<b>This email</b></div>
-            ${right ? `<div class="star-names is-right">${right}</div>` : ''}
+            ${right ? `<div class="star-names is-right">${right}</div><div class="star-nets is-right">${mapNetworkSide('right')}</div>` : ''}
         </div>
         <div class="star-detail"></div>
         ${all.length ? `<button type="button" class="dkim-advanced-toggle star-all" aria-controls="map-commands" aria-expanded="${allOpen}">${detailDisclosureIcon}<span>All commands</span><span class="toggle-meta">${countOf(all.length, 'command')}</span></button>
@@ -3543,6 +3578,7 @@ function showMapDetail() {
     }
     if (!list) mapOutput.querySelector('.star').after(detail);
     detail.innerHTML = mapDetail();
+    for (const group of mapOutput.querySelectorAll('.star-ips')) group.classList.toggle('is-picked', group.dataset.nodes.split(' ').includes(mapState.selected));
 }
 
 function layoutMap() {
@@ -3551,32 +3587,90 @@ function layoutMap() {
     drawMapLines();
 }
 
-// One line from the email to each name. It leaves the middle like a ray and meets the name's dot level.
+// Puts each network level with the names that lead to it, as near as the other networks allow.
+function placeMapNetworks(column, ports) {
+    const gap = 12;
+    // A first card may start a little above the names' heading to stay level with its line.
+    const highest = -12;
+    const blocks = [];
+    for (const card of column.children) {
+        card.style.marginTop = '';
+        const size = card.offsetHeight;
+        const box = card.getBoundingClientRect();
+        // Where the card's top would be if every line to it were level.
+        const wishes = [...card.querySelectorAll('.star-ips')].flatMap(group => {
+            const rect = group.getBoundingClientRect();
+            return group.dataset.nodes.split(' ').map(id => ports.get(id) - (rect.top - box.top + rect.height / 2));
+        });
+        const wish = wishes.reduce((sum, value) => sum + value, 0) / wishes.length;
+        let block = { cards: [{ card, size, offset: 0, wish }], size, top: Math.max(highest, wish) };
+        // Cards that would overlap move as one block, to the middle of where they each want to be.
+        while (blocks.length && blocks.at(-1).top + blocks.at(-1).size + gap > block.top) {
+            const above = blocks.pop();
+            const cards = [...above.cards, ...block.cards.map(item => ({ ...item, offset: item.offset + above.size + gap }))];
+            const top = cards.reduce((sum, item) => sum + item.wish - item.offset, 0) / cards.length;
+            block = { cards, size: above.size + gap + block.size, top: Math.max(highest, top) };
+        }
+        blocks.push(block);
+    }
+    let limit = Math.max(column.clientHeight, blocks.reduce((sum, block) => sum + block.size + gap, -gap));
+    for (const block of [...blocks].reverse()) {
+        block.top = Math.max(highest, Math.min(block.top, limit - block.size));
+        limit = block.top - gap;
+    }
+    let end = 0;
+    for (const { card, size, top } of blocks.flatMap(block => block.cards.map(item => ({ ...item, top: Math.floor(block.top + item.offset) })))) {
+        card.style.marginTop = `${top - end}px`;
+        end = top + size;
+    }
+}
+
+// One line from the email to each name, and on to its IPs. Lines leave the middle like rays and meet each card level, at a dot on its edge.
 function drawMapLines() {
     const star = mapOutput.querySelector('.star');
     if (!star || mapIsList()) return;
+    // Two sides of nearly the same height start level; a much shorter one sits in the middle.
+    const sides = [...star.querySelectorAll('.star-names')];
+    const tallest = Math.max(...sides.map(side => side.offsetHeight));
+    for (const side of sides) side.style.alignSelf = tallest - side.offsetHeight < 140 ? 'start' : 'center';
     const frame = star.getBoundingClientRect();
-    const middle = star.querySelector('.star-hub').getBoundingClientRect();
-    const hub = { x: middle.left - frame.left + middle.width / 2, y: middle.top - frame.top + middle.height / 2, radius: middle.width / 2 };
-    const crisp = value => Math.round(value) + 0.5;
-    let drawn = '';
-    let picked = '';
-    for (const card of star.querySelectorAll('.star-node')) {
-        const side = card.closest('.is-left') ? -1 : 1;
+    const crisp = value => Math.floor(value) + 0.5;
+    const cards = [...star.querySelectorAll('.star-node')].map(card => {
         const place = card.getBoundingClientRect();
         const name = card.querySelector('.star-host').getBoundingClientRect();
-        const end = { x: crisp((side < 0 ? place.right : place.left) - frame.left - side * 7), y: crisp(name.top - frame.top + Math.min(name.height, 20) / 2) };
-        // Rays spread over the side of the circle that faces the names.
-        const angle = Math.atan2(end.y - hub.y, Math.abs(end.x - hub.x) + hub.radius);
+        return { card, id: card.dataset.node, left: place.left - frame.left, right: place.right - frame.left, y: crisp(name.top - frame.top + 10) };
+    });
+    const ports = new Map(cards.map(({ id, y }) => [id, y]));
+    for (const column of star.querySelectorAll('.star-nets')) placeMapNetworks(column, ports);
+
+    const middle = star.querySelector('.star-hub').getBoundingClientRect();
+    const hub = { x: middle.left - frame.left + middle.width / 2, y: middle.top - frame.top + middle.height / 2, radius: middle.width / 2 };
+    const layers = { plain: '', picked: '', dots: '', pickedDots: '' };
+    const draw = (path, dots, { selected, claimed }) => {
+        layers[selected ? 'picked' : 'plain'] += `<path d="${path}" class="${selected ? 'is-picked' : ''}${claimed ? ' is-claimed' : ''}"/>`;
+        layers[selected ? 'pickedDots' : 'dots'] += dots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" class="${selected ? 'is-picked' : ''}"/>`).join('');
+    };
+    for (const { card, id, left, right, y } of cards) {
+        const onLeft = Boolean(card.closest('.is-left'));
+        const side = onLeft ? -1 : 1;
+        const state = { selected: id === mapState.selected, claimed: card.classList.contains('is-claimed') };
+        const inner = crisp(onLeft ? right - 1 : left);
+        const outer = crisp(onLeft ? left : right - 1);
+        const angle = Math.atan2(y - hub.y, Math.abs(inner - hub.x) + hub.radius);
         const ray = distance => `${(hub.x + side * Math.cos(angle) * distance).toFixed(1)} ${(hub.y + Math.sin(angle) * distance).toFixed(1)}`;
-        const reach = Math.abs(end.x - hub.x) - hub.radius;
-        const selected = card.dataset.node === mapState.selected;
-        const classes = `${selected ? 'is-picked' : ''}${card.classList.contains('is-claimed') ? ' is-claimed' : ''}`;
-        const html = `<path d="M${ray(hub.radius)} C${ray(hub.radius + reach * 0.5)} ${(end.x - side * reach * 0.6).toFixed(1)} ${end.y} ${end.x} ${end.y}" class="${classes}"/><circle cx="${end.x}" cy="${end.y}" r="${selected ? 4.5 : 3.5}" class="${classes}"/>`;
-        if (selected) picked = html;
-        else drawn += html;
+        const reach = Math.abs(inner - hub.x) - hub.radius;
+        draw(`M${ray(hub.radius)} C${ray(hub.radius + reach * 0.5)} ${(inner - side * reach * 0.6).toFixed(1)} ${y} ${inner} ${y}`, [[inner, y]], state);
+        for (const group of star.querySelectorAll('.star-ips')) {
+            if (!group.dataset.nodes.split(' ').includes(id)) continue;
+            const place = group.getBoundingClientRect();
+            const net = group.closest('.star-net').getBoundingClientRect();
+            const x = crisp(onLeft ? net.right - frame.left - 1 : net.left - frame.left);
+            const end = crisp(place.top - frame.top + place.height / 2);
+            const bend = (x - outer) / 2;
+            draw(`M${outer} ${y} C${outer + bend} ${y} ${x - bend} ${end} ${x} ${end}`, [[outer, y], [x, end]], state);
+        }
     }
-    star.querySelector('.star-lines').innerHTML = drawn + picked;
+    star.querySelector('.star-lines').innerHTML = layers.plain + layers.picked + layers.dots + layers.pickedDots;
 }
 
 mapOutput.addEventListener('click', event => {
@@ -3587,6 +3681,10 @@ mapOutput.addEventListener('click', event => {
     mapState.picked = Boolean(mapState.selected);
     showMapDetail();
     drawMapLines();
+    // Below a tall map, scroll just far enough to show that the commands changed.
+    const detail = mapOutput.querySelector('.star-detail');
+    const hidden = detail.getBoundingClientRect().top + Math.min(detail.offsetHeight, 220) - window.innerHeight;
+    if (hidden > 0 && mapState.selected) window.scrollBy({ top: hidden, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 });
 
 function displayDkim(dkimList) {

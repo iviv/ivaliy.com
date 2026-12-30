@@ -53,13 +53,14 @@
       nodes.push({ id: `${group}-${nodes.length}`, group, type, name: host, roles: [role], ...more });
     };
 
+    // The From domain comes first, so the sending server sits next to the inbound mail that often shares its network.
+    add('sending', 'A', input.fromDomain, 'From domain');
     const { sender } = input;
     if (sender?.ip) {
       // The name is only what the server called itself, so the IP stands for it until DNS confirms a name.
       const says = clean(sender.host);
-      nodes.push({ id: 'sending-0', group: 'sending', type: 'IP', name: sender.ip, ip: sender.ip, says: says?.includes('.') ? says : null, roles: ['Sending server'], spf: [] });
+      nodes.push({ id: 'sending-ip', group: 'sending', type: 'IP', name: sender.ip, ip: sender.ip, says: says?.includes('.') ? says : null, roles: ['Sending server'], spf: [] });
     }
-    add('sending', 'A', input.fromDomain, 'From domain');
 
     add('inbound', 'MX', input.bounceDomain, 'Bounces');
     add('inbound', 'MX', input.replyDomain || input.fromDomain, 'Replies');
@@ -93,7 +94,7 @@
     const claims = (input.claims || []).filter(claim => !hosts.has(String(claim.host).toLowerCase()));
     const named = [...new Map(claims.map(claim => [String(claim.host).toLowerCase(), claim])).values()];
     for (const claim of named.slice(0, perGroup)) {
-      add('claims', 'A', claim.host, claim.kind === 'token' ? 'Named inside a tracked link' : 'Named in the plain-text copy', { claimed: true });
+      add('claims', 'A', claim.host, claim.kind === 'token' ? 'Inside a tracked link' : 'In the plain-text copy', { claimed: true });
     }
     more.claims = Math.max(0, named.length - perGroup);
     return { nodes, more };
@@ -145,15 +146,17 @@
       leads = [found];
     }
     result.ips = [...new Set(leads.flatMap(lead => lead.ips))];
-    // A name's own addresses share a network, so one is enough. Mail servers can be spread over several.
-    const asked = [...new Set(leads.slice(0, 2).map(lead => lead.ips[0]).filter(Boolean))];
+    // One name's addresses share a network, so its first is enough. Mail servers can be spread over several.
+    const asked = [...new Set(leads.map(lead => lead.ips[0]).filter(Boolean))];
     const owners = await Promise.all(asked.map(async ip => ({ ip, info: await hooks.owner(ip).catch(() => null) })));
     for (const { ip, info } of owners) {
       const name = info?.organization || info?.asName || info?.network || 'Unknown network';
       const ips = leads.filter(lead => lead.ips.includes(ip)).flatMap(lead => lead.ips);
       const same = result.owners.find(owner => owner.name === name);
-      if (same) same.ips = [...new Set([...same.ips, ...ips])];
-      else result.owners.push({ name, asn: info?.asn || null, carrier: info?.asName || null, ips: [...new Set(ips)] });
+      if (same) {
+        same.ips = [...new Set([...same.ips, ...ips])];
+        same.asns = [...new Set([...same.asns, ...(info?.asn ? [info.asn] : [])])];
+      } else result.owners.push({ name, asn: info?.asn || null, asns: info?.asn ? [info.asn] : [], carrier: info?.asName || null, ips: [...new Set(ips)] });
     }
     // For mail, the servers that take it say more than an alias of the domain's own name.
     result.operator = operatorOf([...result.exchanges.flatMap(item => [item.host, ...item.aliases]), ...(node.type === 'IP' ? [result.confirmed] : [node.name]), ...result.aliases].filter(Boolean));
