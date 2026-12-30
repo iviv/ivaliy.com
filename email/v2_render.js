@@ -16,6 +16,7 @@ const dmarcOutput = document.getElementById('dmarc-output');
 const contentOutput = document.getElementById('content-output');
 const domainOutput = document.getElementById('domain-output');
 const arcOutput = document.getElementById('arc-output');
+const mapOutput = document.getElementById('map-output');
 const themeSelector = document.getElementById('theme-selector');
 const copyToast = document.getElementById('copy-status');
 
@@ -68,9 +69,9 @@ window.fetch = (input, init) => {
 
 const networkDestinations = [
     { id: 'dns', name: 'Cloudflare DNS', host: 'cloudflare-dns.com',
-        sends: 'Domain names: DKIM keys and the SPF, DMARC, MX, BIMI, MTA-STS and TLS reporting records, plus reverse DNS for the sending IP' },
-    { id: 'cymru', name: 'Team Cymru, through Cloudflare DNS', host: 'asn.cymru.com', sends: 'Relay IP addresses, to find the network that routes them' },
-    { id: 'rir', name: 'IP address registries', host: 'ARIN, RIPE NCC, APNIC, LACNIC, AFRINIC', sends: 'Relay IP addresses, to find who the network is registered to' },
+        sends: 'Domain names: DKIM keys and the SPF, DMARC, MX, BIMI, MTA-STS and TLS reporting records, plus reverse DNS for the sending IP. When you open the Map, also the names its links and images use' },
+    { id: 'cymru', name: 'Team Cymru, through Cloudflare DNS', host: 'asn.cymru.com', sends: 'Relay IP addresses, and the ones on the Map, to find the network that routes them' },
+    { id: 'rir', name: 'IP address registries', host: 'ARIN, RIPE NCC, APNIC, LACNIC, AFRINIC', sends: 'Relay IP addresses, and the ones on the Map, to find who the network is registered to' },
     { id: 'rdap', name: 'rdap.org', host: 'rdap.org', sends: 'The sender\'s domain, to find when it was registered' },
     { id: 'logo', name: 'Brand logo host', host: '', sends: 'A request for the sender\'s logo image, the same for every recipient, when the Summary shows it or you click Show logo' }
 ];
@@ -569,6 +570,7 @@ document.addEventListener('click', (event) => {
     if (!panel) return;
     const expanded = !panel.classList.toggle('hidden');
     button.setAttribute('aria-expanded', String(expanded));
+    if (expanded && panel === mapOutput) loadMap();
     if (button.classList.contains('theme-more-btn')) {
         button.textContent = expanded ? button.dataset.open : button.dataset.closed;
     } else if (button.classList.contains('link-toggle')) {
@@ -729,7 +731,7 @@ async function processRawEmail(input, run, source = null) {
         summaryState.reported = reportedAtDelivery(email);
         summaryState.spam = HeaderInsights.spamVerdicts(headerFieldList(email));
         Object.assign(summaryState, { bimi: null, dmarcDto: null, spfDto: null, logoImg: null, logoFailed: false,
-            contentSignals: [], domainSignals: [], domainDone: false, domainAge: '', glance: null, links: null, attachments: [] });
+            contentSignals: [], domainSignals: [], domainDone: false, domainAge: '', glance: null, links: null, attachments: [], mapContent: null });
         for (const id of Object.keys(sectionState)) delete sectionState[id];
         for (const id of ['dkim', 'spf', 'dmarc', 'arc']) sectionState['section-' + id] = { result: 'pending', note: 'checking' };
         headersSearch.value = '';
@@ -745,6 +747,7 @@ async function processRawEmail(input, run, source = null) {
         });
         displayHeaders();
         displayRelay(traceHeaders(email), getHeaderValue(email.headers, 'Date'), relayHints(email));
+        prepareMap(email);
         displayDkim(email.dkim);
         displaySpfLoading();
         displayDmarcLoading();
@@ -769,7 +772,7 @@ async function processRawEmail(input, run, source = null) {
 }
 
 // --- Sections: a line with the status and finding, then the details, which fold away ---
-const sectionLabels = { 'section-content': 'Message content', 'section-dmarc': 'DMARC', 'section-spf': 'SPF', 'section-dkim': 'DKIM',
+const sectionLabels = { 'section-map': 'Map', 'section-content': 'Message content', 'section-dmarc': 'DMARC', 'section-spf': 'SPF', 'section-dkim': 'DKIM',
     'section-relay': 'Hops', 'section-arc': 'ARC', 'section-domain': 'Sender domain', 'section-headers': 'Headers' };
 const sectionList = document.querySelector('.section-list');
 const sectionState = {};
@@ -819,6 +822,7 @@ function setSectionOpen(id, open) {
     const toggle = document.querySelector(`#${id} .section-toggle`);
     toggle.setAttribute('aria-expanded', String(open));
     document.getElementById(toggle.getAttribute('aria-controls')).classList.toggle('hidden', !open);
+    if (id === 'section-map' && open) loadMap();
 }
 
 // Sections start folded, because the notes beside the email already say what they found. "Open all" is remembered.
@@ -874,6 +878,8 @@ function sectionFinding(id) {
             return !state ? '' : state.result === 'neutral' ? 'Valid, but says nothing about the sender' : { none: 'No ARC headers', pass: 'Valid, but says nothing about the sender', fail: 'The chain doesn\'t verify' }[state.result] || verdictLabel(state.result);
         case 'section-domain':
             return state?.note ? state.note[0].toUpperCase() + state.note.slice(1) : summaryState.domainAge || (network.offline ? 'Not looked up' : '');
+        case 'section-map':
+            return mapFinding();
         case 'section-headers':
             return state?.note || countOf(headerFieldList(currentEmail).length, 'header');
         default:
@@ -902,7 +908,8 @@ const isFlagged = id => ['fail', 'warn'].includes(sectionTone(sectionState[id]?.
 
 // Sections with a problem come first, then the rest in their usual order.
 function sortSections() {
-    const ids = Object.keys(sectionLabels);
+    // The map isn't a check, so it keeps its place above them.
+    const ids = Object.keys(sectionLabels).filter(id => id !== 'section-map');
     const order = [...ids.filter(isFlagged), ...ids.filter(id => !isFlagged(id))];
     if ([...sectionList.children].map(section => section.id).join() !== order.join()) {
         // Moving a section would drop the keyboard focus inside it.
@@ -1357,7 +1364,7 @@ function verdictReasons(glance, { replyDomain, fromDomain }) {
 
 // --- The overall status, step by step: every signal, the rule that picks the status, and the delivery record used ---
 const sectionNames = { 'section-summary': 'Summary', 'section-dmarc': 'DMARC', 'section-dkim': 'DKIM', 'section-spf': 'SPF', 'section-headers': 'Headers',
-    'section-content': 'Content', 'section-domain': 'Domain', 'section-relay': 'Hops', 'section-arc': 'ARC' };
+    'section-content': 'Content', 'section-domain': 'Domain', 'section-relay': 'Hops', 'section-arc': 'ARC', 'section-map': 'Map' };
 
 function checkIcon(level) {
     return statusIcon({ ok: 'pass', fail: 'fail', spam: 'fail', warn: 'alert' }[level] || 'unknown', 15);
@@ -1785,6 +1792,8 @@ function unwrapLink(url) {
 function collectLinks(htmlParts, textParts) {
     const links = [];
     const images = [];
+    // Images set as backgrounds load like any other, so the map lists their hosts too.
+    const backgrounds = [];
     for (const htmlPart of htmlParts) {
         const doc = new DOMParser().parseFromString(htmlPart.text, 'text/html');
         for (const anchor of doc.querySelectorAll('a[href], area[href]')) {
@@ -1794,11 +1803,14 @@ function collectLinks(htmlParts, textParts) {
             const width = image.getAttribute('width'), height = image.getAttribute('height');
             images.push({ src: image.getAttribute('src').trim(), pixel: (width === '1' || width === '0') && (height === '1' || height === '0') });
         }
+        const styles = [...doc.querySelectorAll('style')].map(style => style.textContent).concat([...doc.querySelectorAll('[style]')].map(element => element.getAttribute('style')));
+        for (const [, src] of styles.join('\n').matchAll(/url\(\s*["']?(https?:[^"')\s]+)/gi)) backgrounds.push(src);
+        for (const element of doc.querySelectorAll('[background]')) backgrounds.push(element.getAttribute('background').trim());
     }
     for (const textPart of htmlParts.length ? [] : textParts) {
         for (const [href] of textPart.text.matchAll(/https?:\/\/[^\s<>()"']+/gi)) links.push({ href: href.replace(/[.,;:!?]+$/, ''), text: '' });
     }
-    return { links, images };
+    return { links, images, backgrounds };
 }
 
 function linkGroups(links, fromDomain) {
@@ -1950,12 +1962,13 @@ function displayContent(email) {
     const from = firstHeader(email, 'From');
     const fromMailboxes = from ? EmailAddress.parseMailboxes(from) : [];
     const fromDomain = fromMailboxes.length === 1 ? fromMailboxes[0].domain : null;
-    const { links, images } = collectLinks(htmlParts, textParts);
+    const { links, images, backgrounds } = collectLinks(htmlParts, textParts);
     const { groups, other } = linkGroups(links, fromDomain);
     const remote = images.filter(image => /^https?:/i.test(image.src));
     const pixels = remote.filter(image => image.pixel);
     const mismatches = groups.flatMap(group => group.mismatches);
     const webLinks = groups.reduce((sum, group) => sum + group.links.length, 0);
+    summaryState.mapContent = mapContent({ groups, images, backgrounds, textParts: htmlParts.length ? textParts : [] });
     const formats = [textPart && 'plain text', htmlPart && 'HTML'].filter(Boolean).join(' and ') || 'no readable text';
 
     const flagLabels = {
@@ -3284,6 +3297,278 @@ resultsDiv.addEventListener('keydown', event => {
 });
 
 
+// --- Map: the email in the middle, a line out to every domain it names, and on to the networks behind them ---
+// v2_server_map.js decides what's on it and looks it up. Links can lead to dozens of domains, and a lookup can tell their
+// owners that someone is reading the email, so nothing is looked up until the map is opened.
+const mapGroups = {
+    sending: { side: 'left', title: 'Sending' }, inbound: { side: 'left', title: 'Inbound mail' },
+    loads: { side: 'right', title: 'Loads when opened' }, links: { side: 'right', title: 'Links' }, claims: { side: 'right', title: 'Where links say they go' }
+};
+let mapState = null;
+let mapResize = null;
+
+function hostOf(url) {
+    try {
+        const { protocol, hostname } = new URL(url);
+        return /^https?:$/.test(protocol) ? hostname.toLowerCase() : null;
+    } catch {
+        return null;
+    }
+}
+
+// The hosts in the message body. HTML and plain text usually say the same, so a host only the plain text has is
+// probably where a tracked link leads.
+function mapContent({ groups, images, backgrounds, textParts }) {
+    const links = new Map();
+    const claims = [];
+    for (const link of groups.flatMap(group => group.links)) {
+        const host = hostOf(link.href);
+        if (host) links.set(host, (links.get(host) || 0) + 1);
+        const destination = link.destination && hostOf(link.destination);
+        if (destination) claims.push({ host: destination, kind: 'token' });
+    }
+    const loaded = images.map(image => ({ host: hostOf(image.src), pixel: image.pixel })).filter(image => image.host);
+    // Trackers also use backgrounds to notice printing and forwarding; those belong to the pixel.
+    const pixelHosts = new Set(loaded.filter(image => image.pixel).map(image => image.host));
+    loaded.push(...backgrounds.map(src => ({ host: hostOf(src), pixel: false })).filter(image => image.host && !pixelHosts.has(image.host)));
+    const shown = new Set([...links.keys(), ...loaded.map(image => image.host)]);
+    for (const part of textParts) {
+        for (const [href] of part.text.matchAll(/https?:\/\/[^\s<>()"']+/gi)) {
+            const host = hostOf(href);
+            if (host && !shown.has(host)) claims.push({ host, kind: 'text' });
+        }
+    }
+    return { links: [...links].map(([host, count]) => ({ host, count })), images: loaded, claims };
+}
+
+function prepareMap(email) {
+    const domainIn = name => {
+        const value = firstHeader(email, name);
+        return (value && EmailAddress.parseMailboxes(value)[0]?.domain?.toLowerCase()) || null;
+    };
+    const { nodes, more } = ServerMap.collect({
+        sender: SpfValidator.sendingServer(email),
+        fromDomain: fromDomainOf(email), bounceDomain: domainIn('Return-Path'), replyDomain: domainIn('Reply-To'),
+        inboxDomain: domainIn('Delivered-To') || domainIn('To'), ...summaryState.mapContent
+    });
+    mapState = { nodes, more, results: new Map(), selected: nodes[0]?.id ?? null, started: false, done: false };
+    if (!mapOutput.classList.contains('hidden')) loadMap();
+}
+
+// SPF names the records that allow the sending server, which often belong to the company that runs it.
+function addMapSpf(spf) {
+    const sender = mapState?.nodes.find(node => node.type === 'IP');
+    if (!sender || spf.senderIp !== sender.ip) return;
+    sender.spf = spf.matchChain || [];
+    if (mapState.started) renderMap();
+}
+
+function mapFinding() {
+    if (!mapState?.nodes.length) return 'No domains to show';
+    const names = countOf(new Set(mapState.nodes.map(node => node.name)).size, 'name');
+    if (!mapState.done) return mapState.started && !network.offline ? 'Looking up…' : `${names} in this email`;
+    const networks = new Set([...mapState.results.values()].flatMap(result => result.owners.map(owner => owner.name)));
+    return `${names} on ${countOf(networks.size, 'network')}`;
+}
+
+async function loadMap() {
+    if (!currentEmail || !mapState || mapState.started) return;
+    const state = mapState;
+    state.started = true;
+    renderMap();
+    renderSections();
+    if (network.offline) return;
+    let waiting = false;
+    await Promise.all(state.nodes.map(async node => {
+        state.results.set(node.id, await ServerMap.resolve(node));
+        if (waiting) return;
+        waiting = true;
+        requestAnimationFrame(() => {
+            waiting = false;
+            if (mapState === state) renderMap();
+        });
+    }));
+    if (mapState !== state) return;
+    state.done = true;
+    renderMap();
+    renderSections();
+}
+
+// What a name leads to, in a few words.
+function mapLead(node, result) {
+    if (!result) return network.offline ? '' : '<span class="star-lead">Looking up…</span>';
+    const lead = text => `<span class="star-lead">${text}</span>`;
+    if (result.error) return lead('<span class="is-warn">Lookup failed</span>');
+    if (result.missing) return lead('<span class="is-warn">Not in DNS</span>');
+    if (node.type === 'IP') {
+        // The company whose SPF record allows the server is the next best clue to who runs it.
+        const allows = !result.operator && node.spf.length ? ServerMap.operatorOf([node.spf.at(-1).domain]) : null;
+        const says = !result.confirmed && node.says ? `<span>Calls itself <span class="star-via">${breakable(node.says)}</span></span>` : '';
+        const company = result.operator || allows;
+        return company || says ? lead(`${company ? `<b>${escapeHtml(company)}</b>` : ''}${allows ? '<span>allows it in SPF</span>' : ''}${says}`) : '';
+    }
+    const via = node.type === 'MX' ? result.exchanges[0]?.host : result.aliases[0];
+    if (node.type === 'MX' && !via) return lead('No mail server');
+    if (node.type !== 'MX' && !result.ips.length) return lead('No address');
+    const operator = result.operator ? `<b>${escapeHtml(result.operator)}</b>` : '';
+    return operator || via ? lead(`${operator}${via ? `<span class="star-via">${breakable(via)}${result.count > 1 ? ` +${result.count - 1}` : ''}</span>` : ''}`) : '';
+}
+
+// The sending server's own name, once DNS confirms it.
+const mapName = node => mapState.results.get(node.id)?.confirmed || node.name;
+
+function mapNode(node) {
+    const result = mapState.results.get(node.id);
+    // Shown where the network cards don't fit beside the names.
+    const owner = result?.owners[0] ? `<span class="star-owner">${escapeHtml(result.owners[0].name)} · ${escapeHtml(result.owners[0].ips[0])}</span>` : '';
+    return `<li><button type="button" class="star-node${node.claimed ? ' is-claimed' : ''}" data-node="${node.id}" aria-pressed="${node.id === mapState.selected}">
+        <span class="star-role">${escapeHtml(node.roles.join(', '))}</span><span class="star-host">${breakable(mapName(node))}</span>${mapLead(node, result)}${owner}</button></li>`;
+}
+
+function mapSide(side) {
+    return Object.entries(mapGroups).filter(([, group]) => group.side === side).map(([id, group]) => {
+        const nodes = mapState.nodes.filter(node => node.group === id);
+        const more = mapState.more[id] || 0;
+        return nodes.length ? `<h4>${group.title}</h4><ul>${nodes.map(mapNode).join('')}${more ? `<li class="star-more">and ${more} more, not looked up</li>` : ''}</ul>` : '';
+    }).join('');
+}
+
+// The networks one side's names end up on, in the order of the names, so few lines cross.
+function mapNetworks(side) {
+    const networks = new Map();
+    mapState.nodes.filter(node => mapGroups[node.group].side === side).forEach((node, position) => {
+        for (const owner of mapState.results.get(node.id)?.owners || []) {
+            const known = networks.get(owner.name) || { ...owner, ips: [], nodes: [], positions: [] };
+            known.ips = [...new Set([...known.ips, ...owner.ips])];
+            known.nodes.push(node.id);
+            known.positions.push(position);
+            networks.set(owner.name, known);
+        }
+    });
+    const middle = list => list.reduce((sum, value) => sum + value, 0) / list.length;
+    return [...networks.values()].sort((a, b) => middle(a.positions) - middle(b.positions));
+}
+
+// "Amazon Technologies Inc." on "Amazon.com, Inc." is one company; "Adobe Inc." on it is worth saying.
+const firstWord = name => name.toLowerCase().match(/[a-z0-9]+/)?.[0];
+const mapNetworkCard = item => `<div class="star-net" data-nodes="${item.nodes.join(' ')}"><b>${escapeHtml(item.name)}</b>
+    ${item.carrier && firstWord(item.carrier) !== firstWord(item.name) ? `<span class="star-carrier">carried by ${escapeHtml(item.carrier)}</span>` : ''}
+    ${item.ips.slice(0, 3).map(ip => `<span class="star-ip">${escapeHtml(ip)}</span>`).join('')}${item.ips.length > 3 ? `<span class="star-carrier">and ${item.ips.length - 3} more</span>` : ''}</div>`;
+
+function mapStep(step) {
+    const answers = step.error ? '<span class="status-fail">Lookup failed</span>'
+        : step.answers.map(answer => `<span class="star-answer"><span class="explain-muted">${escapeHtml(answer.type)}</span> <code>${breakable(answer.to)}</code></span>`).join('')
+            || (step.note ? '' : '<span class="explain-muted">No records</span>');
+    return `<li class="explain-op"><span class="spf-dns-cmd" title="Click to copy">${escapeHtml(step.command)}</span>
+        <span class="star-result"><span class="explain-arrow" aria-hidden="true">→</span><span class="explain-answer">${answers}${step.note ? `<span class="explain-muted">${escapeHtml(step.note)}</span>` : ''}</span></span></li>`;
+}
+
+function mapSentence(node, result) {
+    const name = `<code>${breakable(node.name)}</code>`;
+    if (node.type === 'IP') {
+        const says = result && !result.confirmed && node.says ? ` It calls itself <code>${breakable(node.says)}</code>, but DNS doesn't confirm that name.` : '';
+        return `This server handed the message to the receiving side${node.spf.length ? `, and the SPF record at <code>${breakable(node.spf.at(-1).domain)}</code> allows its IP` : ''}.${says}`;
+    }
+    if (node.type === 'MX') return result?.exchanges.length ? `Mail sent to ${name} goes to ${result.count > 1 ? `these ${result.count} servers, the first one preferred` : 'this server'}.` : `Where mail sent to ${name} goes.`;
+    if (node.claimed) return `${node.roles[0]}. The tracker decides where a link really leads, so this is only what the email says.`;
+    if (node.group === 'loads') return 'Your mail app contacts this server when it shows the images.';
+    if (node.group === 'links') return 'A click goes to this server first, which can record it and send you on.';
+    return `The domain in the From address, and what it points to.`;
+}
+
+function mapDetail() {
+    const node = mapState.nodes.find(item => item.id === mapState.selected);
+    const result = node && mapState.results.get(node.id);
+    if (!node) return '';
+    const traces = result ? ServerMap.traces(node, result) : [];
+    return `<h4>${escapeHtml(node.roles.join(', '))}: <span class="mono">${breakable(mapName(node))}</span></h4>
+        <p>${mapSentence(node, result)}</p>
+        ${result ? `<ul class="explain-ops">${ServerMap.commands(node, result).map(mapStep).join('')}</ul>` : ''}
+        ${traces.length ? `<h4>From the DNS root down</h4><pre class="tech-value code explain-commands">${escapeHtml(traces.join('\n'))}</pre>` : ''}`;
+}
+
+function renderMap() {
+    const { nodes, results } = mapState;
+    if (!nodes.length) {
+        mapOutput.innerHTML = '<p class="note">This message names no domains that could be looked up.</p>';
+        return;
+    }
+    const focused = mapOutput.contains(document.activeElement) ? document.activeElement.dataset.node : null;
+    const allOpen = Boolean(mapOutput.querySelector('.star-all[aria-expanded="true"]'));
+    const right = mapSide('right');
+    const all = [...new Set(nodes.flatMap(node => results.has(node.id) ? ServerMap.commands(node, results.get(node.id)).map(step => step.command) : []))];
+    mapOutput.innerHTML = `
+        ${network.offline ? `<p class="note">${offlineVerdict('Only the names in the email are shown, not where they lead.')}</p>` : ''}
+        <div class="star${right ? '' : ' is-one-sided'}">
+            <svg class="star-lines" aria-hidden="true" focusable="false"></svg>
+            <div class="star-nets">${mapNetworks('left').map(mapNetworkCard).join('')}</div>
+            <div class="star-names is-left">${mapSide('left')}</div>
+            <div class="star-hub">${fileIcon}<b>This email</b></div>
+            ${right ? `<div class="star-names is-right">${right}</div><div class="star-nets">${mapNetworks('right').map(mapNetworkCard).join('')}</div>` : ''}
+        </div>
+        <div class="star-detail">${mapDetail()}</div>
+        ${all.length ? `<button type="button" class="dkim-advanced-toggle star-all" aria-controls="map-commands" aria-expanded="${allOpen}">${detailDisclosureIcon}<span>All commands</span><span class="toggle-meta">${countOf(all.length, 'command')}</span></button>
+        <pre id="map-commands" class="tech-value code explain-commands${allOpen ? '' : ' hidden'}">${escapeHtml(all.join('\n'))}</pre>` : ''}`;
+    if (focused) mapOutput.querySelector(`[data-node="${focused}"]`)?.focus({ preventScroll: true });
+    mapResize?.disconnect();
+    mapResize = new ResizeObserver(drawMapLines);
+    mapResize.observe(mapOutput.querySelector('.star'));
+}
+
+// Straight lines from the email to each name, and on to its network. The names bow outward around the middle.
+function drawMapLines() {
+    const star = mapOutput.querySelector('.star');
+    const lines = star?.querySelector('.star-lines');
+    if (!lines || getComputedStyle(lines).display === 'none') return;
+    const cards = [...star.querySelectorAll('.star-node')];
+    for (const card of cards) {
+        const middle = card.offsetTop + card.offsetHeight / 2;
+        const reach = (middle / star.clientHeight) * 2 - 1;
+        card.style.translate = `${(card.closest('.is-left') ? 1 : -1) * Math.round(reach * reach * 30)}px`;
+    }
+    const frame = star.getBoundingClientRect();
+    const box = element => {
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left - frame.left, right: rect.right - frame.left, y: rect.top - frame.top + rect.height / 2 };
+    };
+    const hubRect = star.querySelector('.star-hub').getBoundingClientRect();
+    const hub = { x: hubRect.left - frame.left + hubRect.width / 2, y: hubRect.top - frame.top + hubRect.height / 2, radius: hubRect.width / 2 };
+    const nets = [...star.querySelectorAll('.star-net')];
+    const line = (from, to, classes) => `<line x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}" class="${classes}"/><circle cx="${to.x}" cy="${to.y}" r="3" class="${classes}"/>`;
+    let drawn = '';
+    let picked = '';
+    for (const card of cards) {
+        const onLeft = Boolean(card.closest('.is-left'));
+        const place = box(card);
+        const inner = { x: onLeft ? place.right : place.left, y: place.y };
+        const outer = { x: onLeft ? place.left : place.right, y: place.y };
+        const length = Math.hypot(inner.x - hub.x, inner.y - hub.y);
+        const edge = { x: hub.x + (inner.x - hub.x) * hub.radius / length, y: hub.y + (inner.y - hub.y) * hub.radius / length };
+        const selected = card.dataset.node === mapState.selected;
+        const classes = `${selected ? 'is-picked' : ''}${card.classList.contains('is-claimed') ? ' is-claimed' : ''}`;
+        let html = line(edge, inner, classes);
+        for (const net of nets.filter(item => item.dataset.nodes.split(' ').includes(card.dataset.node))) {
+            const target = box(net);
+            html += line(outer, { x: onLeft ? target.right : target.left, y: target.y }, classes);
+        }
+        if (selected) picked = html;
+        else drawn += html;
+    }
+    lines.innerHTML = drawn + picked;
+    for (const net of nets) net.classList.toggle('is-picked', net.dataset.nodes.split(' ').includes(mapState.selected));
+}
+
+mapOutput.addEventListener('click', event => {
+    const node = event.target.closest('[data-node]');
+    if (!node) return;
+    mapState.selected = node.dataset.node;
+    for (const card of mapOutput.querySelectorAll('.star-node')) card.setAttribute('aria-pressed', String(card === node));
+    const detail = mapOutput.querySelector('.star-detail');
+    detail.innerHTML = mapDetail();
+    drawMapLines();
+    detail.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'nearest' });
+});
+
 function displayDkim(dkimList) {
     if (!dkimList || dkimList.length === 0) {
         dkimOutput.innerHTML = '<p class="note">The sender didn\'t sign this email, so DKIM can\'t confirm who sent it.</p>';
@@ -4438,6 +4723,7 @@ async function runVerification(email, run) {
                 summaryState.spfDto = result;
                 setSummaryCheck('spf', offlineStatus(result.result), spfSummaryNote(result), result.domain || null);
                 markRelaySpfIp(result.senderIp);
+                if (result.result === 'pass') addMapSpf(result);
             }
             return result;
         });

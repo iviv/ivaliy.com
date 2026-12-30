@@ -697,8 +697,11 @@
 
   function rdapSummary(json) {
     const entities = [...(json.entities || []), ...(json.entities || []).flatMap(entity => entity.entities || [])];
-    const named = role => entities.filter(entity => (entity.roles || []).includes(role))
-      .map(entity => entity.vcardArray?.[1]?.find(item => item[0] === 'fn')?.[3]).find(Boolean);
+    const card = (entity, field) => entity.vcardArray?.[1]?.find(item => item[0] === field)?.[3];
+    // Skipped: RIPE's maintainer objects, which only repeat their handle, and administrative contacts who are a person at the company.
+    const named = role => entities.filter(entity => (entity.roles || []).includes(role) && !(entity.handle && card(entity, 'fn') === entity.handle)
+        && !(role === 'administrative' && card(entity, 'kind') === 'individual'))
+      .map(entity => card(entity, 'fn')).find(Boolean);
     const cidr = (json.cidr0_cidrs || []).map(item => (item.v4prefix || item.v6prefix) + '/' + item.length)[0];
     return {
       organization: named('registrant') || named('administrative') || null,

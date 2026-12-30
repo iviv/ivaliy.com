@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src https: data:; font-src 'self' file:; connect-src https:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Email Inspector</title>
-<link rel="stylesheet" href="v2_style.css?v=dd8923ba">
+<link rel="stylesheet" href="v2_style.css?v=8102a2a4">
 <link rel="stylesheet" href="v2_hacker.css?v=b18154a0">
 </head>
 <body class="theme-auto">
@@ -98,6 +98,10 @@
                 <div id="summary-glance" class="verdict"></div>
                 <div id="summary-output"></div>
             </section>
+            <section class="section" id="section-map">
+                <h3 class="section-heading"><button type="button" class="section-toggle" aria-controls="map-output" aria-expanded="false"></button></h3>
+                <div id="map-output" class="section-body hidden"></div>
+            </section>
             <div class="section-group">
                 <h2><span>The checks behind it</span><button type="button" class="open-all">Open all</button></h2>
                 <div class="section-list">
@@ -150,14 +154,15 @@
         </div>
     </main>
     <div id="copy-status" class="copy-toast" role="status" aria-live="polite"></div>
-<script src="v2_dns.js?v=e5f84ff0"></script>
+<script src="v2_dns.js?v=42b5fc23"></script>
 <script src="v2_public_suffix.js?v=9074ed44"></script>
-<script src="v2_email_parser.js?v=abc9a863"></script>
+<script src="v2_email_parser.js?v=195a7424"></script>
+<script src="v2_server_map.js?v=f3adca56"></script>
 <script src="v2_dkim_validator.js?v=efe05cb4"></script>
-<script src="v2_spf_validator.js?v=e50b669a"></script>
+<script src="v2_spf_validator.js?v=d0b33b5d"></script>
 <script src="v2_dmarc_validator.js?v=ba0d9ccc"></script>
-<script src="v2_examples.js?v=9ac22ece"></script>
-<script src="v2_render.js?v=bfd3a87d"></script>
+<script src="v2_examples.js?v=5620c365"></script>
+<script src="v2_render.js?v=7030bf02"></script>
 <script src="v2_hacker.js?v=d5e98904"></script>
 </body>
 </html>

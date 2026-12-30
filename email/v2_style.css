@@ -4282,3 +4282,104 @@ td > .check-note:first-child {
 }
 
 .marked-dot { flex: none; width: 8px; height: 8px; margin: 7px 4px 0; border-radius: 50%; background: var(--faint); }
+
+/* --- Map: the email in the middle, its domains around it, and the networks on the outside --- */
+#section-map { margin: 0; padding: 0; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+#section-map:has([aria-expanded="true"].section-toggle) { display: block; }
+#section-map .section-body { padding: 4px 0 28px; }
+
+.star {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 136px) minmax(0, 1fr) 92px minmax(0, 1fr) minmax(0, 136px);
+    column-gap: 40px;
+    align-items: center;
+}
+
+.star.is-one-sided { grid-template-columns: minmax(0, 200px) minmax(0, 320px) 92px; justify-content: center; column-gap: 72px; }
+.star-names.is-left { margin-right: 30px; }
+.star-names.is-right { margin-left: 30px; }
+.star > :not(.star-lines) { position: relative; }
+.star-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.star-lines line { stroke: color-mix(in srgb, var(--text-color) 34%, var(--container-bg)); stroke-width: 1.5; }
+.star-lines circle { fill: color-mix(in srgb, var(--text-color) 46%, var(--container-bg)); }
+.star-lines line.is-claimed { stroke-dasharray: 4 5; }
+.star-lines line.is-picked { stroke: var(--accent-color); stroke-width: 2.5; }
+.star-lines circle.is-picked { fill: var(--accent-color); }
+
+.star-hub {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 92px;
+    height: 92px;
+    border: 2px solid var(--accent-color);
+    border-radius: 50%;
+    background: var(--container-bg);
+    font-size: var(--text-xs);
+    color: var(--heading);
+}
+
+.star-names h4 { margin: 18px 0 6px; }
+.star-names h4:first-child { margin-top: 0; }
+.star-names ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.star-more { font-size: var(--text-xs); color: var(--muted); }
+
+.star-node,
+.star-net {
+    display: grid;
+    gap: 1px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--container-bg);
+    font: inherit;
+    font-size: var(--text-xs);
+    line-height: 1.4;
+    text-align: left;
+    color: var(--text-color);
+    overflow-wrap: anywhere;
+}
+
+.star-node { cursor: pointer; }
+.star-node.is-claimed { border-style: dashed; }
+.star-node:hover { border-color: var(--accent-color); }
+.star-node[aria-pressed="true"],
+.star-net.is-picked { border-color: var(--accent-color); box-shadow: inset 0 0 0 1px var(--accent-color); }
+.star-role { color: var(--muted); }
+.star-host,
+.star-via,
+.star-ip { font-family: var(--font-mono); }
+.star-host { color: var(--heading); }
+.star-lead { display: grid; margin-top: 3px; color: var(--muted); }
+.star-lead b { font-weight: 600; color: var(--accent-text); }
+.star-lead .is-warn { color: var(--warn-text); }
+.star-owner { display: none; }
+.star-nets { display: grid; gap: 16px; }
+.star-net { background: var(--surface-2); }
+.star-net b { font-weight: 600; color: var(--heading); }
+.star-carrier { color: var(--muted); }
+
+.star-detail { margin: 24px 0 16px; padding: 14px 16px 16px; border: 1px solid var(--line); border-radius: var(--radius); scroll-margin: 60px 0 16px; }
+.star-detail h4 { margin: 0 0 4px; }
+.star-detail p { margin: 0; font-size: var(--text-s); }
+.star-detail pre + *, .star-detail ul + h4 { margin-top: 14px; }
+/* The arrow stays with its answer when both move below a long command. */
+.star-result { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+.star-detail .explain-answer { flex-direction: column; gap: 0; overflow-wrap: anywhere; }
+
+/* No room for lines: a list under the email, and each name says which network it's on. */
+@media (max-width: 980px) {
+    .star,
+    .star.is-one-sided { display: flex; flex-direction: column; align-items: stretch; }
+    .star-lines,
+    .star-nets { display: none; }
+    .star-hub { order: -1; flex-direction: row; gap: 8px; width: fit-content; height: auto; padding: 6px 14px; border-radius: 99px; }
+    .star-names[class] { margin: 0 0 0 20px; padding: 14px 0 2px 18px; border-left: 2px solid var(--line); }
+    .star-names li { position: relative; }
+    .star-names li::before { content: ''; position: absolute; top: 20px; left: -18px; width: 18px; border-top: 2px solid var(--line); }
+    .star-owner { display: block; color: var(--muted); }
+}

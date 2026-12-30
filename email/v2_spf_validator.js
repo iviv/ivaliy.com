@@ -475,6 +475,12 @@
       return chain;
     }
 
+    // The server that handed the message to the receiving side: { ip, host }, where host is what it called itself.
+    static sendingServer(email) {
+      const { ipText, helo } = inferSession(email, readSpfReports(email));
+      return ipText ? { ip: ipText, host: helo || null } : null;
+    }
+
     async verify(email, smtp = null) {
       const dto = new SpfDTO();
       const reports = readSpfReports(email);

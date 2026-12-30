@@ -41,6 +41,11 @@
     return answer(name, type).then(result => [...result.records]);
   }
 
+  // The same answer with the aliases (CNAMEs) that led to it, in order.
+  function chain(name, type) {
+    return answer(name, type).then(result => ({ records: [...result.records], aliases: [...result.aliases], missing: result.missing }));
+  }
+
   // False when DNS has no record of the name at all (NXDOMAIN), rather than the name existing without mail records.
   // It reuses the MX question, which the Sender Domain checks ask anyway.
   function exists(name) {
@@ -62,20 +67,22 @@
     });
     if (!response.ok) throw new Error('DNS HTTP error ' + response.status);
     const data = await response.json();
-    // An alias to a missing name still means the name itself exists.
-    if (data.Status === 3) return { records: [], missing: !(data.Answer || []).length };
-    if (data.Status !== 0 || data.TC) throw new Error('DNS lookup failed for ' + name);
+    // 3 is NXDOMAIN: the name, or the end of its aliases, isn't in DNS.
+    if (data.TC || (data.Status !== 0 && data.Status !== 3)) throw new Error('DNS lookup failed for ' + name);
     const answers = data.Answer || [];
+    const aliases = [];
     const seen = new Set();
     while (!seen.has(name)) {
       seen.add(name);
       const records = answers.filter(record => normalizeName(record.name, true) === name);
-      const matches = records.filter(record => record.type === types[type]);
-      if (matches.length) return { records: matches.map(record => record.data), missing: false };
+      const matches = data.Status === 0 ? records.filter(record => record.type === types[type]) : [];
+      if (matches.length) return { records: matches.map(record => record.data), aliases, missing: false };
       const alias = records.find(record => record.type === 5);
-      if (!alias) return { records: [], missing: false };
+      // An alias to a missing name still means the name itself exists.
+      if (!alias) return { records: [], aliases, missing: data.Status === 3 && !answers.length };
       name = normalizeName(alias.data, true);
       if (!name) throw new Error('Invalid DNS alias');
+      aliases.push(name);
     }
     throw new Error('DNS alias loop');
   }
@@ -105,5 +112,5 @@
     return { tags, error, ignored };
   }
 
-  return { lookup, exists, clearCache, normalizeName, mailboxDomain, txt, parseTags };
+  return { lookup, chain, exists, clearCache, normalizeName, mailboxDomain, txt, parseTags };
 }));
