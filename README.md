@@ -10,3 +10,5 @@ Touch Typing Practice is at [veryslop.xyz](https://veryslop.xyz/), from the `ivi
 only redirects to it.
 
 The utilities page at `/projects/` is developed in the private `iviv/projects` repository and copied over as it is.
+
+BGPSlon's page at `/bgpslon/` is made here. The app itself is in the private `iviv/bgpslon` repository.
