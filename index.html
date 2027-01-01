@@ -144,6 +144,17 @@
     .project-description { font-size: .875rem; }
     .project-arrow { color: var(--accent); justify-self: center; }
 
+    /* On wider screens the whole page fits a window about 950px tall. */
+    @container (min-width: 36.3125rem) {
+      .content { padding-block-end: 1.25rem; }
+      .intro { padding-block: clamp(2rem, 3.75cqi, 2.75rem) 1.625rem; }
+      .stack { margin-top: .75rem; }
+      .projects { padding-top: 1.125rem; }
+      .projects + .projects { padding-top: 1.625rem; }
+      .projects ul { margin-top: .375rem; }
+      .project { min-height: 2.8125rem; padding-block: .5rem; line-height: 1.4; }
+    }
+
     @container (max-width: 36.25rem) {
       .intro { grid-template-columns: 1fr; padding-block: 1.625rem 1.5rem; }
       .intro-meta span { display: block; height: 0; overflow: hidden; } /* A line break in place of the dot. */
