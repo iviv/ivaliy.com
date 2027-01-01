@@ -122,7 +122,8 @@
     .work dd { margin-top: .125rem; font-weight: 600; }
     .work > div + div { margin-top: .625rem; }
     .stack { grid-column: 1 / -1; margin-top: 1rem; font-size: .875rem; }
-    .stack dd { margin-top: .125rem; }
+    .stack h2 { font-size: inherit; font-weight: 650; }
+    .stack dl { display: grid; grid-template-columns: auto repeat(3, 1fr) 1.4fr; gap: 0 1.75rem; margin-top: .375rem; }
 
     .projects { padding-top: 1.3125rem; }
     .projects + .projects { padding-top: 2.25rem; }
@@ -160,6 +161,8 @@
       .project-description { grid-column: 1; grid-row: 2; }
       .project-arrow { grid-column: 2; grid-row: 1 / 3; }
       .stack { margin-top: .5rem; }
+      .stack dl { grid-template-columns: 1fr; gap: .25rem; }
+      .stack dl > div { display: grid; grid-template-columns: 6.5rem 1fr; }
     }
   </style>
 </head>
@@ -202,10 +205,31 @@
             <dd>Microsoft, KeySystems</dd>
           </div>
         </dl>
-        <dl class="stack">
-          <dt>Stack and technologies</dt>
-          <dd>Kubernetes, Docker, Linux, Azure, AWS, PostgreSQL, NoSQL, Redis, Kafka, GitHub Actions, Tailscale, C#, Java, Python, Swift, TypeScript, JavaScript, SwiftUI, AppKit, React, Node.js, WebAssembly, BGP, DNS, SSH, MCP, LLM fine-tuning, and another 20 buzzwords.</dd>
-        </dl>
+        <div class="stack">
+          <h2>Stack and technologies</h2>
+          <dl>
+            <div>
+              <dt>Clouds</dt>
+              <dd>AWS, Azure</dd>
+            </div>
+            <div>
+              <dt>Infrastructure</dt>
+              <dd>Kubernetes, Docker, Linux, BGP, DNS</dd>
+            </div>
+            <div>
+              <dt>Data</dt>
+              <dd>PostgreSQL, NoSQL, Redis, Kafka</dd>
+            </div>
+            <div>
+              <dt>Languages</dt>
+              <dd>C#, Java, Python, Swift, TypeScript</dd>
+            </div>
+            <div>
+              <dt>Apps and AI</dt>
+              <dd>SwiftUI, React, MCP, LLM fine-tuning, and another 20 buzzwords</dd>
+            </div>
+          </dl>
+        </div>
       </header>
 
       <section class="projects" aria-labelledby="projects-heading">
