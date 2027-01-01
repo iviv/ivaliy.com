@@ -11,4 +11,5 @@ only redirects to it.
 
 The utilities page at `/projects/` is developed in the private `iviv/projects` repository and copied over as it is.
 
-BGPSlon's page at `/bgpslon/` is made here. The app itself is in the private `iviv/bgpslon` repository.
+The pages of BGPSlon, ssslop and slopshell, at `/bgpslon/`, `/ssslop/` and `/slopshell/`, are made here. The apps are
+in private repositories of the same names.
