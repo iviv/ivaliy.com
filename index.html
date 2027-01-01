@@ -48,7 +48,7 @@
 
     .content {
       padding-inline: clamp(1.5rem, 6.6cqi, 4.75rem);
-      padding-block-end: 3rem;
+      padding-block-end: 1rem;
     }
 
     .intro {
@@ -56,24 +56,14 @@
       grid-template-columns: minmax(0, 1fr) minmax(9.375rem, 24%);
       align-items: end;
       gap: .375rem 1.5rem;
-      padding-block: clamp(2rem, 5.5cqi, 4rem) 2rem;
+      padding-block: 2rem;
       border-bottom: 1px solid var(--line);
-    }
-
-    .intro-meta {
-      grid-column: 1 / -1;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: .75rem;
-      color: var(--accent);
-      font-size: .875rem;
-      font-weight: 600;
     }
 
     .theme-switch {
       display: flex;
-      margin: 0;
+      align-self: center;
+      margin-inline-start: auto;
       padding: .125rem;
       border: 1px solid var(--line);
       border-radius: 999px;
@@ -96,8 +86,8 @@
     .theme-switch label:hover { color: var(--accent); }
     .theme-switch label:has(:checked) { background: var(--line); color: var(--ink); }
     .theme-switch label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.125rem; margin-block: .375rem .75rem; }
-    .contact { white-space: nowrap; color: var(--accent); font-size: .875rem; font-weight: 600; }
+    .name { grid-area: 1 / 1 / auto / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.125rem; margin-block-end: .375rem; }
+    .role, .contact { white-space: nowrap; color: var(--accent); font-size: .875rem; font-weight: 600; }
     .contact:hover { text-decoration: underline; text-underline-offset: .25em; }
     .contact span { margin-inline-start: .15em; }
     h1 {
@@ -118,7 +108,7 @@
 
     .experience s, .work dt, .stack dt, .project-description { color: var(--muted); }
     .experience strong { color: var(--accent); font-weight: 650; }
-    .work { border-inline-start: 1px solid var(--line); padding-inline-start: 1.125rem; font-size: .875rem; }
+    .work { grid-area: 1 / 2 / span 2; border-inline-start: 1px solid var(--line); padding-inline-start: 1.125rem; font-size: .875rem; }
     .work dd { margin-top: .125rem; font-weight: 600; }
     .work > div + div { margin-top: .625rem; }
     .stack { grid-column: 1 / -1; margin-top: 1rem; font-size: .875rem; }
@@ -144,11 +134,21 @@
     .project-description { font-size: .875rem; }
     .project-arrow { color: var(--accent); justify-self: center; }
 
+    /* No room for it all beside the name: the role and the theme switch go on a second line. */
+    @container (max-width: 60rem) {
+      .name::after { content: ''; order: 1; width: 100%; }
+      .role { order: 2; margin-top: .375rem; }
+      .theme-switch { order: 3; margin-top: .375rem; }
+      .work { grid-row: 2; }
+    }
+
     @container (max-width: 36.25rem) {
+      .content { padding-block-end: 3rem; }
       .intro { grid-template-columns: 1fr; padding-block: 1.625rem 1.5rem; }
-      .intro-meta span { display: block; height: 0; overflow: hidden; } /* A line break in place of the dot. */
+      .role span { display: block; height: 0; overflow: hidden; } /* A line break in place of the dot. */
       .theme-switch label { width: 2.75rem; height: 2.25rem; }
       .work {
+        grid-area: auto;
         display: grid;
         grid-template-columns: 1fr 1.28fr;
         gap: .875rem;
@@ -168,8 +168,10 @@
   <main class="portfolio">
     <div class="content">
       <header class="intro">
-        <div class="intro-meta">
-          <p>Infrastructure engineer <span>·</span> Backend systems</p>
+        <div class="name">
+          <h1>Ivaliy Ivanov</h1>
+          <p class="role">Infrastructure engineer <span>·</span> Backend systems</p>
+          <a class="contact" href="https://www.linkedin.com/in/ivaliy/" target="_blank" rel="noopener noreferrer">LinkedIn <span aria-hidden="true">↗</span></a>
           <div class="theme-switch" role="radiogroup" aria-label="Color theme" hidden>
             <label title="Dark">
               <input type="radio" name="theme" value="dark" aria-label="Dark">
@@ -186,10 +188,6 @@
           </div>
         </div>
         <div>
-          <div class="name">
-            <h1>Ivaliy Ivanov</h1>
-            <a class="contact" href="https://www.linkedin.com/in/ivaliy/" target="_blank" rel="noopener noreferrer">LinkedIn <span aria-hidden="true">↗</span></a>
-          </div>
           <p class="bio">I build backend systems that serve millions of users and keep working when things break, which they do.</p>
           <p class="experience"><s>More than 20 years of experience in software development</s><strong>More than 3 years of sloperating experience.</strong></p>
         </div>
